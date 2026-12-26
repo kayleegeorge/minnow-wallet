@@ -64,7 +64,7 @@ async function setup() {
       expect.objectContaining({ requestId: 'connect', ok: true }),
     ));
   }
-  return { storage, origin, send, connect, focused, create, fetchFn, postMessage };
+  return { storage, origin, send, rpc, connect, focused, create, fetchFn, postMessage };
 }
 
 const request = { messages: [{ role: 'user' as const, content: 'Hello' }], maxTokens: 128 };
@@ -126,4 +126,32 @@ it('accounts for text already delivered when the provider stream is interrupted'
       usedOutputTokens: 2, reservedUsdInFlight: 0, requestCountTotal: 1,
     });
   });
+});
+
+it('charges an estimate when a provider stream closes without finishing', async () => {
+  const { send, connect, fetchFn, postMessage, storage, origin } = await setup();
+  await connect();
+  fetchFn.mockResolvedValue(new Response('data: {"choices":[{"delta":{"content":"Hello!"}}]}\n\n'));
+  send({ type: 'CHAT_STREAM', requestId: 'cut', request });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'RESPONSE', requestId: 'cut', ok: false }),
+  ));
+  expect(postMessage).not.toHaveBeenCalledWith(
+    expect.objectContaining({ chunk: expect.objectContaining({ type: 'finish' }) }),
+  );
+  await vi.waitFor(async () => {
+    const allowance = await new BudgetEngine(storage).getAllowance(origin);
+    expect(allowance?.usage).toMatchObject({ usedOutputTokens: 2, reservedUsdInFlight: 0 });
+  });
+});
+
+it('rejects out-of-range limits from the wallet UI', async () => {
+  const { rpc, connect, storage, origin } = await setup();
+  await connect();
+  const url = 'chrome-extension://minnow/popup.html';
+  expect(await rpc({ type: 'UPDATE_SITE_ALLOWANCE', origin, budget: { maxUsdPerSession: 500 } }, url))
+    .toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } });
+  expect(await rpc({ type: 'UPDATE_SITE_ALLOWANCE', origin, budget: { maxTotalOutputTokens: -1 } }, url))
+    .toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } });
+  expect((await new BudgetEngine(storage).getAllowance(origin))?.budget.maxUsdPerSession).toBe(0.25);
 });

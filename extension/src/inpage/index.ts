@@ -16,8 +16,9 @@ import {
   type PageToBgMessage,
   type WindowEnvelope,
 } from '@minnow/protocol';
+import manifest from '../../public/manifest.json';
 
-const PROVIDER_VERSION = '0.1.0';
+const PROVIDER_VERSION = manifest.version;
 
 const PROVIDER_ICON_DATA_URI =
   'data:image/svg+xml,' +
@@ -186,24 +187,31 @@ declare global {
         const signal = options?.signal;
         const requestId = nextRequestId();
         const queue: ChatStreamChunk[] = [];
-        let waitingResolve: ((res: IteratorResult<ChatStreamChunk>) => void) | null = null;
-        let waitingReject: ((err: unknown) => void) | null = null;
+        let waiter: {
+          resolve: (res: IteratorResult<ChatStreamChunk>) => void;
+          reject: (err: unknown) => void;
+        } | null = null;
         let finished = false;
         let failure: MinnowError | null = null;
+
+        /** Hands a result to a pending next() call. Returns false if nobody is waiting. */
+        const settle = (outcome: { result: IteratorResult<ChatStreamChunk> } | { error: MinnowError }): boolean => {
+          if (!waiter) return false;
+          const { resolve, reject } = waiter;
+          waiter = null;
+          if ('error' in outcome) reject(outcome.error);
+          else resolve(outcome.result);
+          return true;
+        };
 
         const onAbort = () => {
           if (finished) return;
           activeStreams.delete(requestId);
           postToExtension({ type: 'ABORT', requestId });
           const err = new MinnowError('ABORTED', 'Stream was aborted.');
-          failure = err;
           finished = true;
-          if (waitingReject) {
-            const rej = waitingReject;
-            waitingResolve = null;
-            waitingReject = null;
-            rej(err);
-          }
+          // Keep the error for the next next() call unless one is already waiting for it.
+          if (!settle({ error: err })) failure = err;
         };
 
         if (signal?.aborted) {
@@ -215,37 +223,19 @@ declare global {
           activeStreams.set(requestId, {
             push(chunk) {
               if (finished) return;
-              if (waitingResolve) {
-                const res = waitingResolve;
-                waitingResolve = null;
-                waitingReject = null;
-                res({ value: chunk, done: false });
-              } else {
-                queue.push(chunk);
-              }
+              if (!settle({ result: { value: chunk, done: false } })) queue.push(chunk);
             },
             fail(err) {
               if (finished) return;
               signal?.removeEventListener('abort', onAbort);
-              failure = err;
               finished = true;
-              if (waitingReject) {
-                const rej = waitingReject;
-                waitingResolve = null;
-                waitingReject = null;
-                rej(err);
-              }
+              if (!settle({ error: err })) failure = err;
             },
             end() {
               if (finished) return;
               signal?.removeEventListener('abort', onAbort);
               finished = true;
-              if (waitingResolve) {
-                const res = waitingResolve;
-                waitingResolve = null;
-                waitingReject = null;
-                res({ value: undefined, done: true });
-              }
+              settle({ result: { value: undefined, done: true } });
             },
           });
 
@@ -267,8 +257,7 @@ declare global {
               return Promise.resolve({ value: undefined, done: true });
             }
             return new Promise<IteratorResult<ChatStreamChunk>>((resolve, reject) => {
-              waitingResolve = resolve;
-              waitingReject = reject;
+              waiter = { resolve, reject };
             });
           },
           return(): Promise<IteratorResult<ChatStreamChunk>> {

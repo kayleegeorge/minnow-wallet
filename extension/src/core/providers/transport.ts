@@ -9,6 +9,9 @@ export interface ChatParams {
   fetchFn?: typeof fetch;
 }
 
+/** Thrown when a stream ends without the provider's end-of-answer marker, so the call is charged by estimate. */
+export const STREAM_CUT_OFF = 'The answer stopped before it finished (the connection dropped).';
+
 // Every credentialed request, including key tests, must stay on its configured endpoint.
 export function providerFetch(fetchFn: typeof fetch, url: string, init: RequestInit): Promise<Response> {
   return fetchFn(url, {

@@ -48,8 +48,8 @@ is the security model.
 1. **The app asks to connect** with `minnow.connect({ appName, suggestedBudget })`. Chrome tells the worker
    the caller's origin, for example `https://app.example.com`. The page can't fake this value.
 2. **You approve in Minnow's own window.** It shows the real origin and lets you choose the key, the model,
-   a session and a daily USD limit, how long the approval lasts (4 hours by default, or 24 hours, 7 days or
-   until you revoke it), and whether to approve every request yourself.
+   a session spending limit, how long the approval lasts (4 hours by default, 24 hours or 7 days), and
+   whether to *Ask before every prompt*. The daily limit is twice the session limit, at least $0.50.
 3. **The app sends a request.** It sends messages only: the page can't name a server, add headers or set a
    key. It may name a model only if your approval allows that model.
 4. **The worker checks it.**
@@ -172,12 +172,12 @@ same headroom.
 
 | Control | Default |
 |---|---|
-| Session and daily limits | What you approve. Apps may suggest values; otherwise $0.25 and $0.50. |
+| Session and daily limits | The session limit you approve (apps may suggest one; otherwise $0.25). The daily limit is twice that, at least $0.50. |
 | Total tokens per approval | 250,000 input and 50,000 output, independent of USD estimates |
 | Per request | ~32K input tokens (estimated), 4,096 output tokens, 4 images |
 | Rate | 20 requests a minute, 2 at once |
 | Runaway loops | 5 identical prompts, or 8 requests within 5 seconds, pauses the site |
-| Approval mode | Automatic within limits, or ask before every request |
+| Approval mode | Automatic within limits, or *Ask before every prompt* |
 
 Dollar figures come from a price table in [`packages/protocol/src/pricing.ts`](../packages/protocol/src/pricing.ts),
 so they're estimates. For a hard ceiling, also use a provider key with its own spending cap, such as an

@@ -6,7 +6,7 @@ import {
   type WindowEnvelope,
 } from '@minnow/protocol';
 
-const MAX_MESSAGE_BYTES = 2 * 1024 * 1024; // 2 MB hard cap
+const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
 const KEEPALIVE_INTERVAL_MS = 20_000;
 
 let port: chrome.runtime.Port | null = null;
@@ -24,22 +24,18 @@ function postToPage(payload: BgToPageMessage): void {
   window.postMessage(envelope, targetOrigin);
 }
 
+function failRequest(requestId: string, code: 'INVALID_REQUEST' | 'WALLET_DISCONNECTED', message: string): void {
+  postToPage({ type: 'RESPONSE', requestId, ok: false, error: { code, message } });
+}
+
+/** Pings the service worker while requests are in flight, so Chrome doesn't suspend it mid-answer. */
 function updateKeepalive(): void {
   if (activeRequestIds.size > 0 && keepaliveTimer === null) {
     keepaliveTimer = setInterval(() => {
-      if (activeRequestIds.size === 0) {
-        if (keepaliveTimer !== null) {
-          clearInterval(keepaliveTimer);
-          keepaliveTimer = null;
-        }
-        return;
-      }
-      if (port) {
-        try {
-          port.postMessage({ type: 'PING', requestId: `ping_${Date.now()}` } satisfies PageToBgMessage);
-        } catch {
-          // Reconnect will happen on next message
-        }
+      try {
+        port?.postMessage({ type: 'PING', requestId: `ping_${Date.now()}` } satisfies PageToBgMessage);
+      } catch {
+        // The next page message reconnects.
       }
     }, KEEPALIVE_INTERVAL_MS);
   } else if (activeRequestIds.size === 0 && keepaliveTimer !== null) {
@@ -52,17 +48,7 @@ function failActiveRequests(message: string): void {
   const ids = [...activeRequestIds];
   activeRequestIds.clear();
   updateKeepalive();
-  for (const requestId of ids) {
-    postToPage({
-      type: 'RESPONSE',
-      requestId,
-      ok: false,
-      error: {
-        code: 'WALLET_DISCONNECTED',
-        message,
-      },
-    });
-  }
+  for (const requestId of ids) failRequest(requestId, 'WALLET_DISCONNECTED', message);
 }
 
 function ensurePort(): chrome.runtime.Port {
@@ -114,44 +100,25 @@ window.addEventListener('message', (event: MessageEvent) => {
     return;
   }
 
-  let serializedSize = 0;
+  const requestId = typeof payload.requestId === 'string' ? payload.requestId : undefined;
+
+  let serializedSize: number;
   try {
     serializedSize = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
   } catch {
-    if ('requestId' in payload && typeof payload.requestId === 'string') {
-      postToPage({
-        type: 'RESPONSE',
-        requestId: payload.requestId,
-        ok: false,
-        error: {
-          code: 'INVALID_REQUEST',
-          message: 'Message payload could not be serialized.',
-        },
-      });
-    }
+    if (requestId) failRequest(requestId, 'INVALID_REQUEST', 'Message payload could not be serialized.');
     return;
   }
-
   if (serializedSize > MAX_MESSAGE_BYTES) {
-    if ('requestId' in payload && typeof payload.requestId === 'string') {
-      postToPage({
-        type: 'RESPONSE',
-        requestId: payload.requestId,
-        ok: false,
-        error: {
-          code: 'INVALID_REQUEST',
-          message: 'Request payload exceeds the 2 MB maximum size limit.',
-        },
-      });
-    }
+    if (requestId) failRequest(requestId, 'INVALID_REQUEST', 'Request payload exceeds the 2 MB maximum size limit.');
     return;
   }
 
-  if (payload.type === 'ABORT') {
-    activeRequestIds.delete(payload.requestId);
+  if (requestId && payload.type === 'ABORT') {
+    activeRequestIds.delete(requestId);
     updateKeepalive();
-  } else if (payload.type !== 'PING' && typeof payload.requestId === 'string') {
-    activeRequestIds.add(payload.requestId);
+  } else if (requestId && payload.type !== 'PING') {
+    activeRequestIds.add(requestId);
     updateKeepalive();
   }
 
@@ -164,18 +131,10 @@ window.addEventListener('message', (event: MessageEvent) => {
       const retryPort = ensurePort();
       retryPort.postMessage(payload);
     } catch {
-      if ('requestId' in payload && typeof payload.requestId === 'string') {
-        activeRequestIds.delete(payload.requestId);
+      if (requestId) {
+        activeRequestIds.delete(requestId);
         updateKeepalive();
-        postToPage({
-          type: 'RESPONSE',
-          requestId: payload.requestId,
-          ok: false,
-          error: {
-            code: 'WALLET_DISCONNECTED',
-            message: 'Unable to connect to Minnow background service. Try reloading the page.',
-          },
-        });
+        failRequest(requestId, 'WALLET_DISCONNECTED', 'Unable to connect to Minnow background service. Try reloading the page.');
       }
     }
   }

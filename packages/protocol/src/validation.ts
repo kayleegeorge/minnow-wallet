@@ -1,6 +1,6 @@
-import { MinnowError } from './types.js';
-import { IMAGE_ASPECT_RATIOS } from './types.js';
-import type { ChatMessage, ChatRequest, ConnectOptions, ContentPart, ImageAspectRatio } from './types.js';
+import { PROVIDERS } from './providers.js';
+import { IMAGE_ASPECT_RATIOS, MinnowError } from './types.js';
+import type { ChatMessage, ChatRequest, ConnectOptions, ContentPart, ImageAspectRatio, ProviderId } from './types.js';
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_MESSAGES = 200;
@@ -13,6 +13,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     if (FORBIDDEN_KEYS.has(key)) return false;
   }
   return true;
+}
+
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
 function assertSafeTree(value: unknown, depth = 0): void {
@@ -34,9 +38,8 @@ function assertSafeTree(value: unknown, depth = 0): void {
 }
 
 /**
- * Strictly validates and reconstructs a canonical ChatRequest from untrusted page input.
- * Rejects unknown top-level parameters (e.g. `n`, `baseUrl`, `headers`) so raw page JSON
- * is never forwarded upstream.
+ * Validates untrusted page input and rebuilds a ChatRequest from the known fields only.
+ * Anything else (e.g. `n`, `baseUrl`, `headers`) is dropped, so raw page JSON never reaches a provider.
  */
 export function validateChatRequest(raw: unknown): ChatRequest {
   if (!isPlainObject(raw)) {
@@ -211,34 +214,17 @@ export function validateConnectOptions(raw: unknown): ConnectOptions {
         c === 'chat' || c === 'chat.stream' || c === 'tools' || c === 'embeddings',
     );
   }
-  if (
-    raw.recommendedProvider === 'openai' ||
-    raw.recommendedProvider === 'anthropic' ||
-    raw.recommendedProvider === 'gemini' ||
-    raw.recommendedProvider === 'openrouter' ||
-    raw.recommendedProvider === 'ollama'
-  ) {
-    opts.recommendedProvider = raw.recommendedProvider;
+  if (typeof raw.recommendedProvider === 'string' && Object.hasOwn(PROVIDERS, raw.recommendedProvider)) {
+    opts.recommendedProvider = raw.recommendedProvider as ProviderId;
   }
   if (typeof raw.recommendedModel === 'string' && raw.recommendedModel.trim()) {
     opts.recommendedModel = raw.recommendedModel.trim().slice(0, 128);
   }
   if (isPlainObject(raw.suggestedBudget)) {
+    const { maxUsdPerSession, maxUsdPerDay } = raw.suggestedBudget;
     opts.suggestedBudget = {};
-    if (
-      typeof raw.suggestedBudget.maxUsdPerSession === 'number' &&
-      Number.isFinite(raw.suggestedBudget.maxUsdPerSession) &&
-      raw.suggestedBudget.maxUsdPerSession > 0
-    ) {
-      opts.suggestedBudget.maxUsdPerSession = Math.min(50, raw.suggestedBudget.maxUsdPerSession);
-    }
-    if (
-      typeof raw.suggestedBudget.maxUsdPerDay === 'number' &&
-      Number.isFinite(raw.suggestedBudget.maxUsdPerDay) &&
-      raw.suggestedBudget.maxUsdPerDay > 0
-    ) {
-      opts.suggestedBudget.maxUsdPerDay = Math.min(100, raw.suggestedBudget.maxUsdPerDay);
-    }
+    if (isPositiveNumber(maxUsdPerSession)) opts.suggestedBudget.maxUsdPerSession = Math.min(50, maxUsdPerSession);
+    if (isPositiveNumber(maxUsdPerDay)) opts.suggestedBudget.maxUsdPerDay = Math.min(100, maxUsdPerDay);
   }
   return opts;
 }

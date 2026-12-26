@@ -14,6 +14,7 @@ import {
   formatRelativeTime,
   formatTokens,
   formatUsd,
+  sessionSpentPct,
 } from '../lib/format.js';
 import { MinnowMark } from '../components/MinnowLogo.js';
 import { OnboardingLock } from '../components/OnboardingLock.js';
@@ -307,7 +308,7 @@ export function OptionsApp(): React.ReactElement {
                 : (
                   <div className="divide-y divide-line rounded-2xl bg-surface">
                     {connectedSites.map((alw) => {
-                      const pct = alw.budget.maxUsdPerSession > 0 ? Math.min(100, (alw.usage.spentUsdSession / alw.budget.maxUsdPerSession) * 100) : 0;
+                      const pct = sessionSpentPct(alw);
                       return (
                         <div key={alw.id} className="space-y-3 px-4 py-4">
                           <div className="flex items-center gap-4">

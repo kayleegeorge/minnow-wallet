@@ -26,8 +26,9 @@ import { BudgetEngine, createDefaultBudget, getUtcDayKey } from '../core/budget.
 import { ActivityLog } from '../core/activity.js';
 import { describeProviderError } from '../core/providerErrors.js';
 import { executeChat, executeChatStream, listProviderModels, testProviderKey } from '../core/providers/router.js';
+import { STREAM_CUT_OFF } from '../core/providers/transport.js';
 import { validUsd } from '../shared/limits.js';
-import type { UiRpcRequest, UiRpcResponse } from '../shared/rpc.js';
+import type { UiBudgetPatch, UiRpcRequest, UiRpcResponse } from '../shared/rpc.js';
 import { randomId } from '../shared/ids.js';
 
 const AUTOLOCK_ALARM_NAME = 'minnow-autolock-check';
@@ -61,6 +62,26 @@ function approvedLimits({ maxUsdPerSession, maxUsdPerDay }: ApprovalDecision) {
     throw new MinnowError('INVALID_REQUEST', 'Choose valid session and daily limits.');
   }
   return { maxUsdPerSession, maxUsdPerDay };
+}
+
+const USD_LIMITS = { maxUsdPerSession: 50, maxUsdPerDay: 100 } as const;
+const TOKEN_LIMITS = ['maxTotalInputTokens', 'maxTotalOutputTokens'] as const;
+
+/** Limits edited in the wallet UI. A $0 limit is allowed; it stops spending without pausing the site. */
+function validBudgetPatch(patch: UiBudgetPatch): UiBudgetPatch {
+  for (const [field, max] of Object.entries(USD_LIMITS) as [keyof typeof USD_LIMITS, number][]) {
+    const value = patch[field];
+    if (value !== undefined && !(Number.isFinite(value) && value >= 0 && value <= max)) {
+      throw new MinnowError('INVALID_REQUEST', `Choose a limit from $0 to $${max}.`);
+    }
+  }
+  for (const field of TOKEN_LIMITS) {
+    const value = patch[field];
+    if (value !== undefined && !(Number.isInteger(value) && value > 0)) {
+      throw new MinnowError('INVALID_REQUEST', 'Token limits must be whole numbers above zero.');
+    }
+  }
+  return patch;
 }
 
 function activeRequestCount(): number {
@@ -628,7 +649,7 @@ async function handleChat(
       safePost(info.port, { type: 'STREAM_CHUNK', requestId, chunk });
       if (chunk.type === 'finish') return;
     }
-    throw new MinnowError('PROVIDER_ERROR', 'The answer stopped before it finished (the connection dropped).');
+    throw new MinnowError('PROVIDER_ERROR', STREAM_CUT_OFF);
   } catch (err) {
     const error = pageError(err);
     errorCode = error.code;
@@ -918,19 +939,7 @@ async function handleUiRpc(msg: UiRpcRequest): Promise<unknown> {
     }
 
     case 'UPDATE_SITE_ALLOWANCE': {
-      let selectedProvider: ProviderId | undefined;
-      if (msg.selectedKeyId) {
-        const keyMeta = await vault.getKeyMetadata(msg.selectedKeyId);
-        if (keyMeta) selectedProvider = keyMeta.provider;
-      }
-      const updated = await budget.updateAllowance(msg.origin, {
-        ...(msg.budget ? { budget: msg.budget } : {}),
-        ...(msg.selectedKeyId ? { selectedKeyId: msg.selectedKeyId } : {}),
-        ...(selectedProvider ? { selectedProvider } : {}),
-        ...(msg.selectedModel ? { selectedModel: msg.selectedModel } : {}),
-        ...(msg.approvalMode ? { approvalMode: msg.approvalMode } : {}),
-        ...(msg.resetSessionSpend ? { resetSessionSpend: true } : {}),
-      });
+      const updated = await budget.updateAllowance(msg.origin, { budget: validBudgetPatch(msg.budget) });
       if (updated) {
         broadcastEvent('allowanceChanged', budget.toSummary(updated), msg.origin);
       }

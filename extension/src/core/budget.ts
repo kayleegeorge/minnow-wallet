@@ -264,15 +264,7 @@ export class BudgetEngine {
 
   async updateAllowance(
     origin: string,
-    patch: {
-      budget?: Partial<BudgetLimits>;
-      expectedGrantId?: string;
-      selectedKeyId?: string;
-      selectedProvider?: ProviderId;
-      selectedModel?: string;
-      approvalMode?: 'auto_within_budget' | 'per_request';
-      resetSessionSpend?: boolean;
-    },
+    patch: { budget: Partial<BudgetLimits>; expectedGrantId?: string },
   ): Promise<SiteAllowance | null> {
     return this.queue.run(async () => {
       const allowances = await this.loadAllowances();
@@ -284,21 +276,9 @@ export class BudgetEngine {
         (allowance.expiresAt !== null && allowance.expiresAt <= Date.now())
       )) return null;
 
-      if (patch.budget) {
-        allowance.budget = { ...allowance.budget, ...patch.budget };
-        if (allowance.budget.maxUsdPerDay < allowance.budget.maxUsdPerSession) {
-          allowance.budget.maxUsdPerDay = allowance.budget.maxUsdPerSession;
-        }
-      }
-      if (patch.selectedKeyId) allowance.selectedKeyId = patch.selectedKeyId;
-      if (patch.selectedProvider) allowance.selectedProvider = patch.selectedProvider;
-      if (patch.selectedModel) {
-        allowance.selectedModel = patch.selectedModel;
-        allowance.modelPolicy.allowedModels = [patch.selectedModel];
-      }
-      if (patch.approvalMode) allowance.approvalMode = patch.approvalMode;
-      if (patch.resetSessionSpend) {
-        allowance.usage.spentUsdSession = 0;
+      allowance.budget = { ...allowance.budget, ...patch.budget };
+      if (allowance.budget.maxUsdPerDay < allowance.budget.maxUsdPerSession) {
+        allowance.budget.maxUsdPerDay = allowance.budget.maxUsdPerSession;
       }
 
       await this.saveAllowances(allowances);

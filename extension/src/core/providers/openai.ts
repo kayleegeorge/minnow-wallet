@@ -1,4 +1,4 @@
-import { checkProviderResponse, providerFetch, type ChatParams } from './transport.js';
+import { STREAM_CUT_OFF, checkProviderResponse, providerFetch, type ChatParams } from './transport.js';
 import { inlineProviderError } from './inlineError.js';
 import {
   calculateUsageCost,
@@ -242,9 +242,11 @@ export async function* executeOpenAICompatibleStream(
   let outputTokens = 0;
   let providerCost: number | undefined;
   let emittedChars = 0;
+  let completed = false;
 
   for await (const evt of parseSSEStream(res.body, params.signal)) {
     const raw = evt.data.trim();
+    if (raw === '[DONE]') completed = true;
     if (!raw || raw === '[DONE]') continue;
 
     let parsed: {
@@ -327,8 +329,10 @@ export async function* executeOpenAICompatibleStream(
     }
     if (choice?.finish_reason) {
       finishReason = mapFinishReason(choice.finish_reason);
+      completed = true;
     }
   }
+  if (!completed) throw new Error(STREAM_CUT_OFF);
 
   if (!started) {
     yield {

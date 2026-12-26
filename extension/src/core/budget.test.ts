@@ -65,7 +65,7 @@ describe('BudgetEngine', () => {
     const engine = new BudgetEngine(new MemoryStorageBackend());
     const grant = makeAllowance();
     await engine.upsertAllowance(grant);
-    await engine.updateAllowance(grant.origin, { approvalMode: 'per_request' });
+    await engine.upsertAllowance({ ...grant, approvalMode: 'per_request' });
     await expect(engine.reserve({
       expectedGrant: grant, origin: grant.origin, capability: 'chat',
       resolvedProvider: grant.selectedProvider, resolvedModel: grant.selectedModel,

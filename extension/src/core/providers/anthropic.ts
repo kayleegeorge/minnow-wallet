@@ -1,4 +1,4 @@
-import { checkProviderResponse, providerFetch, type ChatParams } from './transport.js';
+import { STREAM_CUT_OFF, checkProviderResponse, providerFetch, type ChatParams } from './transport.js';
 import {
   calculateUsageCost,
   estimateInputTokens,
@@ -11,29 +11,24 @@ import {
 import { parseSSEStream } from './sse.js';
 
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
-const ANTHROPIC_VERSION = '2023-06-01';
+export const ANTHROPIC_VERSION = '2023-06-01';
 
 interface AnthropicContentBlock {
   type: string;
   [key: string]: unknown;
 }
 
+function textOf(msg: ChatMessage): string {
+  if (typeof msg.content === 'string') return msg.content;
+  return msg.content
+    .filter((p) => p.type === 'text')
+    .map((p) => p.text)
+    .join('\n');
+}
+
 function contentToBlocks(msg: ChatMessage): AnthropicContentBlock[] {
   if (msg.role === 'tool') {
-    const text =
-      typeof msg.content === 'string'
-        ? msg.content
-        : msg.content
-            .filter((p) => p.type === 'text')
-            .map((p) => p.text)
-            .join('\n');
-    return [
-      {
-        type: 'tool_result',
-        tool_use_id: msg.toolCallId ?? '',
-        content: text,
-      },
-    ];
+    return [{ type: 'tool_result', tool_use_id: msg.toolCallId ?? '', content: textOf(msg) }];
   }
 
   const blocks: AnthropicContentBlock[] = [];
@@ -103,13 +98,7 @@ function buildAnthropicBody(
 
   for (const msg of request.messages) {
     if (msg.role === 'system') {
-      const text =
-        typeof msg.content === 'string'
-          ? msg.content
-          : msg.content
-              .filter((p) => p.type === 'text')
-              .map((p) => p.text)
-              .join('\n');
+      const text = textOf(msg);
       if (text.trim()) systemParts.push(text);
       continue;
     }
@@ -264,6 +253,7 @@ export async function* anthropicChatStream(params: ChatParams): AsyncGenerator<C
   let outputTokens = 0;
   let finishReason: ChatResponse['finishReason'] = 'stop';
   let toolIndex = -1;
+  let completed = false;
   const blockIndexToToolIndex = new Map<number, number>();
 
   for await (const evt of parseSSEStream(res.body, params.signal)) {
@@ -334,11 +324,14 @@ export async function* anthropicChatStream(params: ChatParams): AsyncGenerator<C
       if (typeof usage?.output_tokens === 'number') {
         outputTokens = usage.output_tokens;
       }
+    } else if (type === 'message_stop') {
+      completed = true;
     } else if (type === 'error') {
       const err = parsed.error as { message?: string } | undefined;
       throw new Error(err?.message ?? 'Anthropic stream error.');
     }
   }
+  if (!completed) throw new Error(STREAM_CUT_OFF);
 
   if (!started) {
     yield {

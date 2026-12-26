@@ -17,8 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { PROVIDERS, type SiteAllowance, type WalletStatus } from '@minnow/protocol';
+import { validUsd } from '../../shared/limits.js';
 import { sendUiRpc } from '../../shared/rpc.js';
-import { displayHost, formatActivityCost, formatRelativeTime, formatTokens, formatUsd } from '../lib/format.js';
+import { displayHost, formatActivityCost, formatRelativeTime, formatTokens, formatUsd, sessionSpentPct } from '../lib/format.js';
 import { MinnowMark } from '../components/MinnowLogo.js';
 import { OnboardingLock } from '../components/OnboardingLock.js';
 import { KeyEditForm } from '../components/KeyEditForm.js';
@@ -48,10 +49,6 @@ function ProgressBar({ pct, paused }: { pct: number; paused?: boolean }): React.
       />
     </div>
   );
-}
-
-function sessionPct(alw: SiteAllowance): number {
-  return alw.budget.maxUsdPerSession > 0 ? Math.min(100, (alw.usage.spentUsdSession / alw.budget.maxUsdPerSession) * 100) : 0;
 }
 
 export function PopupApp(): React.ReactElement {
@@ -161,12 +158,16 @@ export function PopupApp(): React.ReactElement {
   };
 
   const handleSaveLimit = guard(async (origin: string) => {
-    const val = Number.parseFloat(editLimitVal);
-    if (!Number.isFinite(val) || val <= 0) return;
+    const val = Number(editLimitVal);
+    if (!validUsd(val, 50)) {
+      showToast('Enter $0.01 to $50.00 in whole cents');
+      return;
+    }
+    // Same rule as the approval window: the daily limit is twice the session limit, at least $0.50.
     await sendUiRpc({
       type: 'UPDATE_SITE_ALLOWANCE',
       origin,
-      budget: { maxUsdPerSession: Math.min(100, val), maxUsdPerDay: Math.max(val, 0.5) },
+      budget: { maxUsdPerSession: val, maxUsdPerDay: Math.max(val * 2, 0.5) },
     });
     setEditingOrigin(null);
     await refresh();
@@ -199,8 +200,9 @@ export function PopupApp(): React.ReactElement {
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-fg-3">$</span>
         <input
           type="number"
-          step="0.05"
-          min="0.05"
+          step="0.01"
+          min="0.01"
+          max="50"
           autoFocus
           value={editLimitVal}
           onChange={(e) => setEditLimitVal(e.target.value)}
@@ -272,7 +274,7 @@ export function PopupApp(): React.ReactElement {
           </div>
           {activeSite && (
             <div className="mt-3 w-40">
-              <ProgressBar pct={sessionPct(activeSite)} paused={activeSite.status === 'paused'} />
+              <ProgressBar pct={sessionSpentPct(activeSite)} paused={activeSite.status === 'paused'} />
             </div>
           )}
 
@@ -407,7 +409,7 @@ export function PopupApp(): React.ReactElement {
                       </button>
                       {open && (
                         <div className="space-y-3 px-3 pb-3 pl-[60px]">
-                          <ProgressBar pct={sessionPct(alw)} paused={alw.status === 'paused'} />
+                          <ProgressBar pct={sessionSpentPct(alw)} paused={alw.status === 'paused'} />
                           <div className="text-[12px] tabular-nums text-fg-3">
                             {formatTokens(alw.usage.usedInputTokens + alw.usage.usedOutputTokens)} of{' '}
                             {formatTokens(alw.budget.maxTotalInputTokens + alw.budget.maxTotalOutputTokens)} tokens

@@ -10,6 +10,11 @@ import type {
   WalletStatus,
 } from '@minnow/protocol';
 
+/** The limits the wallet UI may change on a site's approval. */
+export type UiBudgetPatch = Partial<
+  Pick<BudgetLimits, 'maxUsdPerSession' | 'maxUsdPerDay' | 'maxTotalInputTokens' | 'maxTotalOutputTokens'>
+>;
+
 export type UiRpcRequest =
   | { type: 'GET_STATUS' }
   | {
@@ -49,11 +54,7 @@ export type UiRpcRequest =
   | {
       type: 'UPDATE_SITE_ALLOWANCE';
       origin: string;
-      budget?: Partial<BudgetLimits>;
-      selectedKeyId?: string;
-      selectedModel?: string;
-      approvalMode?: 'auto_within_budget' | 'per_request';
-      resetSessionSpend?: boolean;
+      budget: UiBudgetPatch;
     }
   | { type: 'REMOVE_SITE_ALLOWANCE'; origin: string }
   | { type: 'GET_PENDING_APPROVAL'; approvalId: string }

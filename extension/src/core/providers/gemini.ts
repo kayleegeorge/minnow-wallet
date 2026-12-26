@@ -1,4 +1,4 @@
-import { checkProviderResponse, providerFetch, type ChatParams } from './transport.js';
+import { STREAM_CUT_OFF, checkProviderResponse, providerFetch, type ChatParams } from './transport.js';
 import { inlineProviderError } from './inlineError.js';
 import {
   calculateUsageCost,
@@ -203,8 +203,15 @@ interface GeminiResponsePayload {
   usageMetadata?: {
     promptTokenCount?: number;
     candidatesTokenCount?: number;
+    /** Thinking tokens, billed at the output rate but not included in candidatesTokenCount. */
+    thoughtsTokenCount?: number;
     cachedContentTokenCount?: number;
   };
+}
+
+function outputTokenCount(usage: GeminiResponsePayload['usageMetadata']): number | undefined {
+  if (usage?.candidatesTokenCount === undefined && usage?.thoughtsTokenCount === undefined) return undefined;
+  return (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0);
 }
 
 async function sendChat(params: ChatParams, stream: boolean) {
@@ -259,7 +266,7 @@ export async function geminiChat(params: ChatParams): Promise<ChatResponse> {
   }
 
   const inputTokens = json.usageMetadata?.promptTokenCount ?? 0;
-  const outputTokens = json.usageMetadata?.candidatesTokenCount ?? 0;
+  const outputTokens = outputTokenCount(json.usageMetadata) ?? 0;
   const usage = calculateUsageCost('gemini', cleanModel, inputTokens, outputTokens);
   if (json.usageMetadata?.cachedContentTokenCount !== undefined) {
     usage.cachedInputTokens = json.usageMetadata.cachedContentTokenCount;
@@ -298,6 +305,7 @@ export async function* geminiChatStream(params: ChatParams): AsyncGenerator<Chat
   let finishReason: ChatResponse['finishReason'] = 'stop';
   let toolIndex = 0;
   let hasToolCalls = false;
+  let completed = false;
 
   for await (const evt of parseSSEStream(res.body, params.signal)) {
     const raw = evt.data.trim();
@@ -317,9 +325,7 @@ export async function* geminiChatStream(params: ChatParams): AsyncGenerator<Chat
       if (typeof parsed.usageMetadata.promptTokenCount === 'number') {
         inputTokens = parsed.usageMetadata.promptTokenCount;
       }
-      if (typeof parsed.usageMetadata.candidatesTokenCount === 'number') {
-        outputTokens = parsed.usageMetadata.candidatesTokenCount;
-      }
+      outputTokens = outputTokenCount(parsed.usageMetadata) ?? outputTokens;
     }
 
     const candidate = parsed.candidates?.[0];
@@ -345,8 +351,10 @@ export async function* geminiChatStream(params: ChatParams): AsyncGenerator<Chat
 
     if (candidate?.finishReason) {
       finishReason = mapGeminiFinishReason(candidate.finishReason, hasToolCalls);
+      completed = true;
     }
   }
+  if (!completed) throw new Error(STREAM_CUT_OFF);
 
   if (inputTokens === 0 && outputTokens > 0) {
     inputTokens = estimateInputTokens(params.request).tokens;

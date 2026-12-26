@@ -41,7 +41,7 @@ Minnow's goals:
 ### Out of scope
 
 - **An approved site misusing its allowance.** Within your limits it can send prompts you wouldn't and keep
-  the replies. For unfamiliar sites, choose *ask before every request*.
+  the replies. For unfamiliar sites, turn on *Ask before every prompt* when you connect.
 - **Third-party scripts on an approved site.** Every script on that origin shares its allowance.
 - **What providers see.** Your prompts go to the provider and are billed to your account; that's how API
   keys work. A custom endpoint you configure receives the key you use with it.

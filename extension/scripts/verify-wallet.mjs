@@ -153,10 +153,16 @@ function fixture(provider, stream) {
   } else {
     const usage = { prompt_tokens: 7, completion_tokens: 2 };
     response = { choices: [{ message: { content: text }, finish_reason: 'stop' }], usage };
-    events = [{ choices: [{ delta: { content: text } }] }, { choices: [], usage }];
+    events = [
+      { choices: [{ delta: { content: text } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+      { choices: [], usage },
+      '[DONE]',
+    ];
   }
   if (!stream) return Response.json(response);
-  return new Response(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''), {
+  const line = (event) => 'data: ' + (typeof event === 'string' ? event : JSON.stringify(event)) + '\n\n';
+  return new Response(events.map(line).join(''), {
     headers: { 'content-type': 'text/event-stream' },
   });
 }

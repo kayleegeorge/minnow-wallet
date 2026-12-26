@@ -30,6 +30,19 @@ export async function* parseSSEStream(
     return evt;
   };
 
+  const handleLine = (rawLine: string): SSEEvent | null => {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (line === '') return flushEvent();
+    if (line.startsWith('event:')) {
+      currentEvent = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      const payload = line.slice(5);
+      dataLines.push(payload.startsWith(' ') ? payload.slice(1) : payload);
+    }
+    // Anything else, including ":" comments (heartbeats), is ignored.
+    return null;
+  };
+
   try {
     while (true) {
       if (signal?.aborted) {
@@ -41,42 +54,20 @@ export async function* parseSSEStream(
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
-
       let newlineIdx = buffer.indexOf('\n');
       while (newlineIdx !== -1) {
-        let line = buffer.slice(0, newlineIdx);
+        const evt = handleLine(buffer.slice(0, newlineIdx));
         buffer = buffer.slice(newlineIdx + 1);
-        if (line.endsWith('\r')) {
-          line = line.slice(0, -1);
-        }
-
-        if (line === '') {
-          const evt = flushEvent();
-          if (evt) yield evt;
-        } else if (line.startsWith(':')) {
-          // SSE comment / heartbeat
-        } else if (line.startsWith('event:')) {
-          currentEvent = line.slice(6).trim();
-        } else if (line.startsWith('data:')) {
-          const payload = line.slice(5);
-          dataLines.push(payload.startsWith(' ') ? payload.slice(1) : payload);
-        }
-
+        if (evt) yield evt;
         newlineIdx = buffer.indexOf('\n');
       }
     }
 
-    // Flush remaining buffer if stream ended without trailing newline
+    // The stream may end without a trailing blank line.
     buffer += decoder.decode();
-    if (buffer.trim()) {
-      for (const rawLine of buffer.split(/\r?\n/)) {
-        if (rawLine.startsWith('event:')) {
-          currentEvent = rawLine.slice(6).trim();
-        } else if (rawLine.startsWith('data:')) {
-          const payload = rawLine.slice(5);
-          dataLines.push(payload.startsWith(' ') ? payload.slice(1) : payload);
-        }
-      }
+    for (const line of buffer.split('\n')) {
+      const evt = handleLine(line);
+      if (evt) yield evt;
     }
     const finalEvt = flushEvent();
     if (finalEvt) yield finalEvt;

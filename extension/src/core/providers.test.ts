@@ -296,4 +296,47 @@ describe('Provider Router & Adapters', () => {
       );
     });
   });
+
+  it('Gemini: bills thinking tokens as output', async () => {
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Done.' }] }, finishReason: 'STOP' }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5, thoughtsTokenCount: 900 },
+        }),
+      ),
+    );
+    const res = await executeChat({
+      provider: 'gemini',
+      apiKey: 'AIzaSy-test-00000000000',
+      model: 'gemini-2.5-flash',
+      request: { messages: [{ role: 'user', content: 'Think hard' }] },
+      clampedMaxOutputTokens: 1024,
+      fetchFn: mockFetch,
+    });
+    expect(res.usage.outputTokens).toBe(905);
+  });
+
+  it.each([
+    ['openai', 'data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'],
+    ['anthropic', 'event: message_start\ndata: {"type":"message_start","message":{"id":"m","model":"claude-sonnet-5-6"}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}\n\n'],
+    ['gemini', 'data: {"candidates":[{"content":{"parts":[{"text":"Hel"}]}}]}\n\n'],
+  ] as const)('%s: a stream cut off before its end marker fails instead of finishing', async (provider, body) => {
+    const chunks: ChatStreamChunk[] = [];
+    const run = async () => {
+      for await (const chunk of executeChatStream({
+        provider,
+        apiKey: 'sk-test-0000000000000000',
+        model: 'test-model',
+        request: { messages: [{ role: 'user', content: 'Hi' }] },
+        clampedMaxOutputTokens: 64,
+        fetchFn: vi.fn<typeof fetch>().mockResolvedValueOnce(makeSseResponse([body])),
+      })) {
+        chunks.push(chunk);
+      }
+    };
+    await expect(run()).rejects.toThrow('stopped before it finished');
+    expect(chunks.some((c) => c.type === 'text_delta')).toBe(true);
+    expect(chunks.some((c) => c.type === 'finish')).toBe(false);
+  });
 });

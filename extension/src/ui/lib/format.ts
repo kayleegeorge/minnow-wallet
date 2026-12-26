@@ -1,4 +1,4 @@
-import type { ActivityEntry, MinnowBadgeColor } from '@minnow/protocol';
+import type { ActivityEntry, MinnowBadgeColor, SiteAllowance } from '@minnow/protocol';
 
 export const BADGE_COLOR_STYLES: Record<
   MinnowBadgeColor,
@@ -53,6 +53,12 @@ export function formatUsd(amount: number, showTiny = false): string {
 export function formatActivityCost(entry: Pick<ActivityEntry, 'costSource' | 'estimatedCostUsd'>): string {
   if (entry.costSource === 'local_free') return 'Free';
   return `${entry.costSource === 'estimated' ? '~' : ''}${formatUsd(entry.estimatedCostUsd, true)}`;
+}
+
+/** How much of its session limit a site has spent, 0 to 100. */
+export function sessionSpentPct(allowance: SiteAllowance): number {
+  const { maxUsdPerSession } = allowance.budget;
+  return maxUsdPerSession > 0 ? Math.min(100, (allowance.usage.spentUsdSession / maxUsdPerSession) * 100) : 0;
 }
 
 export function formatTokens(count: number): string {

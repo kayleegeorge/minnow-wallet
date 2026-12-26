@@ -1,6 +1,7 @@
 import { PROVIDERS, type ProviderId } from '@minnow/protocol';
 import { checkProviderResponse, providerFetch } from './transport.js';
 import { resolveOllamaBaseUrl } from './ollama.js';
+import { ANTHROPIC_VERSION } from './anthropic.js';
 
 export interface ListedModel {
   id: string;
@@ -33,7 +34,7 @@ export async function listModels(params: {
     case 'anthropic': {
       const body = (await getJson(fetchFn, 'https://api.anthropic.com/v1/models?limit=100', {
         'x-api-key': key,
-        'anthropic-version': '2023-06-01',
+        'anthropic-version': ANTHROPIC_VERSION,
       })) as { data?: Array<{ id: string; display_name?: string; created_at?: string }> };
       out = (body.data ?? []).map((m) => ({
         id: m.id,
