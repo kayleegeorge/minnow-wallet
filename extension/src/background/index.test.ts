@@ -155,3 +155,34 @@ it('rejects out-of-range limits from the wallet UI', async () => {
     .toMatchObject({ ok: false, error: { code: 'INVALID_REQUEST' } });
   expect((await new BudgetEngine(storage).getAllowance(origin))?.budget.maxUsdPerSession).toBe(0.25);
 });
+
+it('charges the input of a request cancelled before any text arrives', async () => {
+  const { send, connect, fetchFn, storage, origin } = await setup();
+  await connect();
+  fetchFn.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')));
+  }));
+  send({ type: 'CHAT_STREAM', requestId: 'cancel', request });
+  await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledOnce());
+  send({ type: 'ABORT', requestId: 'cancel' });
+  await vi.waitFor(async () => {
+    const usage = (await new BudgetEngine(storage).getAllowance(origin))?.usage;
+    expect(usage).toMatchObject({ usedOutputTokens: 0, reservedUsdInFlight: 0, requestCountTotal: 1 });
+    expect(usage?.usedInputTokens).toBeGreaterThan(0);
+  });
+});
+
+it('refunds a request the provider refused', async () => {
+  const { send, connect, fetchFn, postMessage, storage, origin } = await setup();
+  await connect();
+  fetchFn.mockResolvedValue(new Response('bad request', { status: 400 }));
+  send({ type: 'CHAT', requestId: 'refused', request });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ requestId: 'refused', ok: false }),
+  ));
+  await vi.waitFor(async () => {
+    expect((await new BudgetEngine(storage).getAllowance(origin))?.usage).toMatchObject({
+      usedInputTokens: 0, reservedUsdInFlight: 0, requestCountTotal: 0,
+    });
+  });
+});

@@ -600,6 +600,7 @@ async function handleChat(
   let prep: Awaited<ReturnType<typeof prepareInference>> | undefined;
   let usage: UsageInfo | undefined;
   let emittedChars = 0;
+  let dispatched = false;
   let errorCode: MinnowError['code'] | undefined;
   let errorMessage: string | undefined;
   let model = '';
@@ -618,6 +619,7 @@ async function handleChat(
       signal: controller.signal,
     };
 
+    dispatched = true;
     if (msg.type === 'CHAT') {
       const response = await executeChat(params);
       model = response.model;
@@ -658,9 +660,14 @@ async function handleChat(
       errorMessage = describeProviderError(serializeError(err).message, prep ? [prep.apiKey] : []);
     }
     safePost(info.port, { type: 'RESPONSE', requestId, ok: false, error });
-    // Never refund a completed call if persisting its usage failed.
+    // Never refund a completed call if persisting its usage failed. Once the provider has the
+    // request it bills the input even if the page cancels, so only refund what never went out or
+    // what the provider refused outright.
     if (prep && !usage) {
-      if (emittedChars > 0) {
+      const refused = emittedChars === 0 && PROVIDER_HTTP_ERROR.test(serializeError(err).message);
+      if (!dispatched || refused) {
+        await budget.release(prep.leaseId);
+      } else {
         const outputTokens = Math.ceil(emittedChars / 3.5);
         const { estimatedInputTokens: inputTokens, resolvedProvider: provider } = prep;
         usage = {
@@ -670,8 +677,6 @@ async function handleChat(
           costSource: costSourceFor(provider),
         };
         await chargeUsage(info.origin, prep.leaseId, usage);
-      } else {
-        await budget.release(prep.leaseId);
       }
     }
   } finally {
@@ -705,6 +710,9 @@ async function handleChat(
     }
   }
 }
+
+/** A provider answered with an error status (see checkProviderResponse), so nothing was billed. */
+const PROVIDER_HTTP_ERROR = /^HTTP \d{3}:/;
 
 /** Refusals worth showing in Activity. Locked/not connected/declined are the user's own doing. */
 const LOGGED_REFUSALS = new Set<MinnowError['code']>([

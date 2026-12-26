@@ -64,8 +64,10 @@ is the security model.
 6. **It calls the provider.** The key is decrypted for this call and sent only to that provider's fixed
    address, such as `https://api.anthropic.com`.
 7. **It streams the answer back** through the same channel, then charges the real usage and releases the
-   rest of the reservation. If the provider fails, the page sees only "Provider request failed." The
-   details, scrubbed of anything that looks like a key, appear only in Minnow's Activity tab.
+   rest of the reservation. If the request is cancelled or cut off after it reached the provider, Minnow
+   charges the estimated input plus any output already delivered. If the provider fails, the page sees
+   only "Provider request failed." The details, scrubbed of anything that looks like a key, appear only
+   in Minnow's Activity tab.
 
 ## Wire format
 
