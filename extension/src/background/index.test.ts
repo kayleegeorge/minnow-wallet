@@ -213,3 +213,18 @@ it('makes a site wait longer after each declined approval', async () => {
   ));
   expect(create).toHaveBeenCalledTimes(2);
 });
+
+it('refunds a request Minnow refuses before sending it', async () => {
+  const { send, connect, fetchFn, postMessage, storage, origin } = await setup();
+  await connect();
+  send({ type: 'CHAT_STREAM', requestId: 'image', request: { ...request, responseModalities: ['image'] } });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ requestId: 'image', ok: false, error: expect.objectContaining({ code: 'INVALID_REQUEST' }) }),
+  ));
+  expect(fetchFn).not.toHaveBeenCalled();
+  await vi.waitFor(async () => {
+    expect((await new BudgetEngine(storage).getAllowance(origin))?.usage).toMatchObject({
+      usedInputTokens: 0, reservedUsdInFlight: 0, requestCountTotal: 0,
+    });
+  });
+});

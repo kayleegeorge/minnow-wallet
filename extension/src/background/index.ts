@@ -671,11 +671,12 @@ async function handleChat(
     }
     safePost(info.port, { type: 'RESPONSE', requestId, ok: false, error });
     // Never refund a completed call if persisting its usage failed. Once the provider has the
-    // request it bills the input even if the page cancels, so only refund what never went out or
-    // what the provider refused outright.
+    // request it bills the input even if the page cancels, so charge cancels and provider failures.
+    // Refund what never went out: Minnow's own refusals, and HTTP errors with no output (unbilled).
     if (prep && !usage) {
+      const reachedProvider = error.code === 'ABORTED' || error.code === 'PROVIDER_ERROR';
       const refused = emittedChars === 0 && PROVIDER_HTTP_ERROR.test(serializeError(err).message);
-      if (!dispatched || refused) {
+      if (!dispatched || !reachedProvider || refused) {
         await budget.release(prep.leaseId);
       } else {
         const outputTokens = Math.ceil(emittedChars / 3.5);
