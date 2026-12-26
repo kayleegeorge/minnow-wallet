@@ -163,11 +163,13 @@ export function PopupApp(): React.ReactElement {
       showToast('Enter $0.01 to $50.00 in whole cents');
       return;
     }
-    // Same rule as the approval window: the daily limit is twice the session limit, at least $0.50.
+    // Same default as the approval window (twice the session limit, at least $0.50), but never
+    // lower a daily limit the user set higher in the update-limits window.
+    const currentDay = status.allowances.find((a) => a.origin === origin)?.budget.maxUsdPerDay ?? 0;
     await sendUiRpc({
       type: 'UPDATE_SITE_ALLOWANCE',
       origin,
-      budget: { maxUsdPerSession: val, maxUsdPerDay: Math.max(val * 2, 0.5) },
+      budget: { maxUsdPerSession: val, maxUsdPerDay: Math.min(Math.max(val * 2, 0.5, currentDay), 100) },
     });
     setEditingOrigin(null);
     await refresh();

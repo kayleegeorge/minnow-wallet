@@ -212,7 +212,7 @@ export function AddKeySheet({ initialProvider, onCancel, onSaved }: Props): Reac
         {error && (
           <div className="space-y-1.5 rounded-xl bg-danger/10 px-3.5 py-3">
             <p className="break-words text-[13px] leading-relaxed text-danger">{error}</p>
-            <button type="button" onClick={() => void submit(true)} disabled={busy} className="text-[12.5px] font-semibold text-danger hover:underline">
+            <button type="button" onClick={() => void submit(true)} disabled={busy || verified} className="text-[12.5px] font-semibold text-danger hover:underline">
               Save without testing
             </button>
           </div>
@@ -220,7 +220,7 @@ export function AddKeySheet({ initialProvider, onCancel, onSaved }: Props): Reac
       </div>
 
       <div className="shrink-0 px-5 pb-5 pt-2">
-        <button type="button" onClick={() => void submit(false)} disabled={busy || (descriptor.requiresApiKey && !apiKey.trim())} className="btn-primary w-full">
+        <button type="button" onClick={() => void submit(false)} disabled={busy || verified || (descriptor.requiresApiKey && !apiKey.trim())} className="btn-primary w-full">
           {verified ? (
             <>
               <Check size={16} strokeWidth={2.5} /> Saved
