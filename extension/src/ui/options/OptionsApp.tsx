@@ -421,7 +421,7 @@ export function OptionsApp(): React.ReactElement {
                 <div className="flex items-center justify-between gap-6 px-4 py-4">
                   <div>
                     <div className="text-[14px] font-medium">Stay unlocked across restarts</div>
-                    <div className="mt-0.5 text-[12.5px] text-fg-2">Disables auto-lock. Anyone with your browser profile can use your keys without your passphrase until you lock manually.</div>
+                    <div className="mt-0.5 text-[12.5px] text-fg-2">Disables auto-lock. Anyone with your browser profile can use your keys without your passphrase until you lock manually. Turning it off locks Minnow and re-encrypts your keys when you next unlock.</div>
                   </div>
                   <ToggleSwitch
                     checked={status.stayUnlocked}

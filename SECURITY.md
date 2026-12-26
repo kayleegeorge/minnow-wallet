@@ -49,7 +49,7 @@ Minnow's goals:
 - **Exact billing.** Dollar limits are estimates from a built-in price table. Use a provider-side spending
   cap for a hard ceiling.
 - **Stay unlocked.** With this setting on, anyone who can copy your browser profile can decrypt your keys.
-  It's off by default.
+  It's off by default. Turning it off rotates the encryption key at your next unlock.
 
 ## Known limits
 

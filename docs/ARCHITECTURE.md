@@ -155,6 +155,8 @@ verifier  ← AES-256-GCM(K, iv′, "minnow-vault-ok-v1", aad = "minnow:verifier
 
 An optional *Stay unlocked* setting stores `K` wrapped under a second random key in the same profile. It
 survives restarts, but anyone who can copy your profile can then decrypt your keys. It's off by default.
+Turning it off locks Minnow, and the next unlock derives a new `K` from a fresh salt and re-encrypts every
+key, so a copy taken while it was on can't open keys added later.
 
 ## Spending controls
 

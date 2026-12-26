@@ -43,6 +43,11 @@ export interface PersistedVaultState {
     wrappedMasterB64: string;
   };
   keys: Record<string, EncryptedKeyRecord>;
+  /**
+   * Set when Stay unlocked is turned off. Copies of the profile from while it was on hold the master
+   * key, so the next unlock derives a new one from a fresh salt and re-encrypts everything with it.
+   */
+  rekeyOnUnlock?: true;
 }
 
 interface SessionVaultState {
@@ -312,6 +317,7 @@ export class KeyVault {
     if (typeof patch.autoLockMinutes === 'number' && Number.isFinite(patch.autoLockMinutes)) {
       state.autoLockMinutes = Math.max(0, Math.min(1440, Math.floor(patch.autoLockMinutes)));
     }
+    const turningOffStayUnlocked = patch.stayUnlocked === false && state.stayUnlocked;
     if (typeof patch.stayUnlocked === 'boolean') {
       state.stayUnlocked = patch.stayUnlocked;
       if (patch.stayUnlocked) {
@@ -321,7 +327,13 @@ export class KeyVault {
       }
     }
 
+    if (turningOffStayUnlocked) state.rekeyOnUnlock = true;
     await this.saveVaultState(state);
+    if (turningOffStayUnlocked) {
+      // A new master key needs the passphrase, so lock now and rotate the key at the next unlock.
+      await this.lockNow(state);
+      return;
+    }
     await this.touchActivity();
   });
 
@@ -371,7 +383,7 @@ export class KeyVault {
     }
 
     const salt = base64ToBytes(state.saltB64);
-    const masterKey = await deriveMasterKey(passphrase, salt, state.iterations);
+    let masterKey = await deriveMasterKey(passphrase, salt, state.iterations);
 
     try {
       const decrypted = await aesGcmDecrypt(
@@ -388,6 +400,9 @@ export class KeyVault {
       throw new MinnowError('WALLET_LOCKED', 'Incorrect passphrase.');
     }
 
+    if (state.rekeyOnUnlock) {
+      masterKey = await this.rekey(state, masterKey, passphrase);
+    }
     await this.saveSessionKey(masterKey);
 
     if (state.stayUnlocked) {
@@ -395,6 +410,25 @@ export class KeyVault {
       await this.saveVaultState(state);
     }
   });
+
+  /** Re-encrypts the vault under a key derived from a fresh salt, and saves it. Returns the new key. */
+  private async rekey(state: PersistedVaultState, oldKey: CryptoKey, passphrase: string): Promise<CryptoKey> {
+    const salt = randomBytes(16);
+    const newKey = await deriveMasterKey(passphrase, salt, this.iterations);
+    const keys: Record<string, EncryptedKeyRecord> = {};
+    for (const [id, record] of Object.entries(state.keys)) {
+      const secret = await decryptKeyRecord(oldKey, record);
+      const { provider } = record.metadata;
+      keys[id] = { ...record, ...(await aesGcmEncrypt(newKey, utf8Bytes(secret), makeKeyAad(provider, id))) };
+    }
+    state.saltB64 = bytesToBase64(salt);
+    state.iterations = this.iterations;
+    state.verifier = await aesGcmEncrypt(newKey, utf8Bytes(VERIFIER_PLAINTEXT), utf8Bytes(VERIFIER_AAD));
+    state.keys = keys;
+    delete state.rekeyOnUnlock;
+    await this.saveVaultState(state);
+    return newKey;
+  }
 
   lock = this.queue.wrap(async (): Promise<void> => {
     await this.lockNow(await this.loadVaultState());

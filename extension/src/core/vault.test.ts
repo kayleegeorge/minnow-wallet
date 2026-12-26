@@ -158,6 +158,30 @@ describe('KeyVault', () => {
     expect(storage.local.get(VAULT_STORAGE_KEY)).not.toHaveProperty('stayUnlockedBundle');
   });
 
+  it('rotates the master key after Stay unlocked is turned off', async () => {
+    const storage = new MemoryStorageBackend();
+    const vault = new KeyVault(storage, { iterations: 10_000 });
+    await vault.initialize('remember-me-pass', 'teal', true);
+    const key = await vault.addKey({ provider: 'openai', apiKey: 'example-provider-key' });
+    const exposed = structuredClone(storage.local.get(VAULT_STORAGE_KEY)) as PersistedVaultState;
+
+    await vault.updateSettings({ stayUnlocked: false });
+    expect(await vault.isUnlocked()).toBe(false);
+    await vault.unlock('remember-me-pass');
+
+    const rotated = storage.local.get(VAULT_STORAGE_KEY) as PersistedVaultState;
+    expect(rotated.saltB64).not.toBe(exposed.saltB64);
+    expect(rotated.keys[key.id]!.ctB64).not.toBe(exposed.keys[key.id]!.ctB64);
+    expect(rotated).not.toHaveProperty('rekeyOnUnlock');
+    expect(rotated).not.toHaveProperty('stayUnlockedBundle');
+    expect((await vault.getDecryptedSecret(key.id)).apiKey).toBe('example-provider-key');
+
+    // The next unlock uses the new key without rotating again.
+    await vault.lock();
+    await vault.unlock('remember-me-pass');
+    expect((storage.local.get(VAULT_STORAGE_KEY) as PersistedVaultState).saltB64).toBe(rotated.saltB64);
+  });
+
   it('uses 600,000 PBKDF2 iterations by default', async () => {
     const storage = new MemoryStorageBackend();
     const vault = new KeyVault(storage); // uses DEFAULT_PBKDF2_ITERATIONS = 600_000
