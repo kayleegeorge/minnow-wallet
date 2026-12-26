@@ -383,7 +383,7 @@ export function OptionsApp(): React.ReactElement {
                             {entry.status !== 'ok' && <span className="chip bg-danger/10 text-danger">{entry.errorCode ?? 'Error'}</span>}
                           </div>
                           <div className="mt-0.5 text-[12px] tabular-nums text-fg-3">
-                            {formatTokens(entry.inputTokens)} in · {formatTokens(entry.outputTokens)} out · {entry.latencyMs}ms · {formatRelativeTime(entry.timestamp)}
+                            {displayHost(entry.origin)} · {formatTokens(entry.inputTokens)} in · {formatTokens(entry.outputTokens)} out · {entry.latencyMs}ms · {formatRelativeTime(entry.timestamp)}
                           </div>
                           {entry.status === 'error' && (
                             <div className="mt-1 text-[12.5px] leading-snug text-danger">{activityFailureText(entry)}</div>

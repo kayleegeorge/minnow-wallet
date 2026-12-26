@@ -460,7 +460,7 @@ export function PopupApp(): React.ReactElement {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[14px] font-medium">{entry.appName || displayHost(entry.origin)}</div>
                         <div className="mt-0.5 truncate text-[12.5px] tabular-nums text-fg-2">
-                          {PROVIDERS[entry.provider].shortName} · {formatTokens(entry.inputTokens + entry.outputTokens)} tokens · {formatRelativeTime(entry.timestamp)}
+                          {displayHost(entry.origin)} · {PROVIDERS[entry.provider].shortName} · {formatTokens(entry.inputTokens + entry.outputTokens)} tokens · {formatRelativeTime(entry.timestamp)}
                         </div>
                         {failure && (
                           <div className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-danger" title={failure}>

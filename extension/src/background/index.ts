@@ -289,7 +289,7 @@ function resolveModelForRequest(
         if (!isAllowed) {
           throw new MinnowError(
             'MODEL_NOT_ALLOWED',
-            `Model "${rawModel}" is not allowed for this site's ${PROVIDERS[provider].shortName} allowance.`,
+            `That model is not allowed for this site's ${PROVIDERS[provider].shortName} allowance.`,
           );
         }
       } else {
@@ -308,7 +308,7 @@ function resolveModelForRequest(
     if (!allowed) {
       throw new MinnowError(
         'MODEL_NOT_ALLOWED',
-        `Model "${rawModel}" is not approved in this site's allowance.`,
+        'That model is not approved in this site\'s allowance.',
       );
     }
 
