@@ -19,7 +19,7 @@ import {
 import { PROVIDERS, type SiteAllowance, type WalletStatus } from '@minnow/protocol';
 import { validUsd } from '../../shared/limits.js';
 import { sendUiRpc } from '../../shared/rpc.js';
-import { displayHost, formatActivityCost, formatRelativeTime, formatTokens, formatUsd, sessionSpentPct } from '../lib/format.js';
+import { displayHost, formatActivityCost, formatRelativeTime, formatTokens, formatUsd, isExpired, sessionSpentPct } from '../lib/format.js';
 import { MinnowMark } from '../components/MinnowLogo.js';
 import { OnboardingLock } from '../components/OnboardingLock.js';
 import { KeyEditForm } from '../components/KeyEditForm.js';
@@ -265,7 +265,9 @@ export function PopupApp(): React.ReactElement {
           </div>
           <div className="mt-2 text-[13px] text-fg-2">
             {activeSite
-              ? activeSite.status === 'paused'
+              ? isExpired(activeSite)
+                ? 'Expired · reconnect from the site'
+                : activeSite.status === 'paused'
                 ? `Paused · ${formatUsd(activeSite.budget.maxUsdPerSession)} limit`
                 : `of ${formatUsd(activeSite.budget.maxUsdPerSession)} · ${PROVIDERS[activeSite.selectedProvider].shortName}`
               : connectedSites.length
@@ -280,10 +282,12 @@ export function PopupApp(): React.ReactElement {
 
           {activeSite && (
             <div className="mt-3 flex items-center justify-center gap-1.5">
-              <button type="button" onClick={() => void handleTogglePause(activeSite)} className="site-pill">
-                {activeSite.status === 'paused' ? <Play size={13} /> : <Pause size={13} />}
-                {activeSite.status === 'paused' ? 'Resume' : 'Pause'}
-              </button>
+              {!isExpired(activeSite) && (
+                <button type="button" onClick={() => void handleTogglePause(activeSite)} className="site-pill">
+                  {activeSite.status === 'paused' ? <Play size={13} /> : <Pause size={13} />}
+                  {activeSite.status === 'paused' ? 'Resume' : 'Pause'}
+                </button>
+              )}
               <button type="button" onClick={() => startEditLimit(activeSite)} className="site-pill">
                 <SlidersHorizontal size={13} /> Limit
               </button>
@@ -421,11 +425,13 @@ export function PopupApp(): React.ReactElement {
                               <button type="button" onClick={() => startEditLimit(alw)} className="btn btn-sm bg-bg text-fg hover:bg-surface-2">
                                 Edit limit
                               </button>
-                              <button type="button" onClick={() => void handleTogglePause(alw)} className="btn btn-sm bg-bg text-fg hover:bg-surface-2">
-                                {alw.status === 'paused' ? 'Resume' : 'Pause'}
-                              </button>
+                              {!isExpired(alw) && (
+                                <button type="button" onClick={() => void handleTogglePause(alw)} className="btn btn-sm bg-bg text-fg hover:bg-surface-2">
+                                  {alw.status === 'paused' ? 'Resume' : 'Pause'}
+                                </button>
+                              )}
                               <button type="button" onClick={() => void handleRevoke(alw.origin)} className="btn btn-sm ml-auto bg-bg text-danger hover:bg-danger/10">
-                                Revoke
+                                Disconnect
                               </button>
                             </div>
                           )}

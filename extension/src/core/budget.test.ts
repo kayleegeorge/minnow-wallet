@@ -190,6 +190,14 @@ describe('BudgetEngine', () => {
     expect(saved.usage).toMatchObject({ spentUsdToday: 0.2, spentUsdTotal: 0.2, requestCountTotal: 1, spentUsdSession: 0 });
   });
 
+  it('refuses to resume an approval that has expired', async () => {
+    const engine = new BudgetEngine(new MemoryStorageBackend());
+    const grant = makeAllowance({ expiresAt: Date.now() - 1000 });
+    await engine.upsertAllowance(grant);
+    await expect(engine.setAllowanceStatus(grant.origin, 'active')).rejects.toMatchObject({ code: 'NOT_CONNECTED' });
+    expect((await engine.getAllowance(grant.origin))?.status).toBe('paused');
+  });
+
   it('releases full reservation on failure/abort', async () => {
     const storage = new MemoryStorageBackend();
     const engine = new BudgetEngine(storage);

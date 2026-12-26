@@ -14,6 +14,7 @@ import {
   formatRelativeTime,
   formatTokens,
   formatUsd,
+  isExpired,
   sessionSpentPct,
 } from '../lib/format.js';
 import { MinnowMark } from '../components/MinnowLogo.js';
@@ -317,16 +318,18 @@ export function OptionsApp(): React.ReactElement {
                               <div className="flex items-center gap-2">
                                 <span className="truncate text-[14px] font-medium">{alw.appName || displayHost(alw.origin)}</span>
                                 <span className={`chip ${alw.status === 'active' ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'}`}>
-                                  {alw.status === 'active' ? 'Active' : 'Paused'}
+                                  {alw.status === 'active' ? 'Active' : isExpired(alw) ? 'Expired' : 'Paused'}
                                 </span>
                               </div>
                               <div className="mt-0.5 truncate text-[12.5px] text-fg-2">
                                 {alw.origin} · {PROVIDERS[alw.selectedProvider].shortName} · {alw.selectedModel}
                               </div>
                             </div>
-                            <button type="button" onClick={() => void handleTogglePause(alw)} className="btn btn-sm bg-bg text-fg hover:bg-surface-2">
-                              {alw.status === 'paused' ? 'Resume' : 'Pause'}
-                            </button>
+                            {!isExpired(alw) && (
+                              <button type="button" onClick={() => void handleTogglePause(alw)} className="btn btn-sm bg-bg text-fg hover:bg-surface-2">
+                                {alw.status === 'paused' ? 'Resume' : 'Pause'}
+                              </button>
+                            )}
                             <button type="button" onClick={() => void handleRevoke(alw.origin)} className="btn btn-sm bg-bg text-danger hover:bg-danger/10">
                               Disconnect
                             </button>

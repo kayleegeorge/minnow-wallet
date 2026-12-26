@@ -270,11 +270,16 @@ export class BudgetEngine {
   async setAllowanceStatus(
     origin: string,
     status: 'active' | 'paused' | 'revoked',
+    now = Date.now(),
   ): Promise<SiteAllowance | null> {
     return this.queue.run(async () => {
       const allowances = await this.loadAllowances();
       const allowance = allowances[origin];
       if (!allowance) return null;
+      // An expired approval stays paused; only a new approval from the site can extend it.
+      if (status === 'active' && allowance.expiresAt !== null && now >= allowance.expiresAt) {
+        throw new MinnowError('NOT_CONNECTED', 'This approval has expired. Reconnect from the site to continue.');
+      }
       allowance.status = status;
       if (status === 'active') {
         this.recentCalls.delete(origin);

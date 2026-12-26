@@ -55,6 +55,11 @@ export function formatActivityCost(entry: Pick<ActivityEntry, 'costSource' | 'es
   return `${entry.costSource === 'estimated' ? '~' : ''}${formatUsd(entry.estimatedCostUsd, true)}`;
 }
 
+/** The approval's time is up. It shows as paused, but only reconnecting from the site renews it. */
+export function isExpired(allowance: SiteAllowance, now = Date.now()): boolean {
+  return allowance.expiresAt !== null && now >= allowance.expiresAt;
+}
+
 /** How much of its session limit a site has spent, 0 to 100. */
 export function sessionSpentPct(allowance: SiteAllowance): number {
   const { maxUsdPerSession } = allowance.budget;
