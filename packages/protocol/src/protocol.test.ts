@@ -46,6 +46,16 @@ describe('@minnow/protocol', () => {
     expect('tier' in clean).toBe(false);
   });
 
+  it('rejects image parts that could carry unpriced text', () => {
+    const withImage = (imageUrl: string) => ({
+      messages: [{ role: 'user', content: [{ type: 'image_url', imageUrl }] }],
+    });
+    expect(() => validateChatRequest(withImage('data:image/png;base64,iVBORw0KGgo='))).not.toThrow();
+    expect(() => validateChatRequest(withImage('https://example.com/a.png'))).not.toThrow();
+    expect(() => validateChatRequest(withImage(`https://example.com/${'a'.repeat(3000)}`))).toThrow(/imageUrl/);
+    expect(() => validateChatRequest(withImage('data:image/png,not base64 at all'))).toThrow(/imageUrl/);
+  });
+
   it('keeps only the named tool choice and strips unrecognized request fields', () => {
     const messages = [{ role: 'user', content: 'Hello' }];
     const clean = validateChatRequest({ messages, toolChoice: { name: 'draw', extra: 1 }, extra: 2 });

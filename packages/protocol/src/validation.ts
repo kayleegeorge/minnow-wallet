@@ -5,6 +5,8 @@ import type { ChatMessage, ChatRequest, ConnectOptions, ContentPart, ImageAspect
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_MESSAGES = 200;
 const MAX_TEXT_LENGTH = 400_000;
+const MAX_IMAGE_URL_LENGTH = 2048;
+const BASE64_IMAGE_DATA_URI = /^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/]+={0,2}$/;
 const MAX_STOP_SEQUENCES = 8;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -81,13 +83,13 @@ export function validateChatRequest(raw: unknown): ChatRequest {
           return { type: 'text', text: part.text };
         }
         if (part.type === 'image_url' && typeof part.imageUrl === 'string') {
-          if (
-            !part.imageUrl.startsWith('https://') &&
-            !part.imageUrl.startsWith('data:image/')
-          ) {
+          // Images are priced as a fixed token count, so anything else must not be able to carry text:
+          // a URL is short, and inline data must be a real base64 image.
+          const isUrl = part.imageUrl.startsWith('https://') && part.imageUrl.length <= MAX_IMAGE_URL_LENGTH;
+          if (!isUrl && !BASE64_IMAGE_DATA_URI.test(part.imageUrl)) {
             throw new MinnowError(
               'INVALID_REQUEST',
-              'imageUrl must be an https:// URL or data:image/ URI.',
+              `imageUrl must be an https:// URL of at most ${MAX_IMAGE_URL_LENGTH} characters or a base64 data:image/ URI.`,
             );
           }
           return { type: 'image_url', imageUrl: part.imageUrl };
