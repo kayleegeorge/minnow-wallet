@@ -24,7 +24,11 @@ function postToPage(payload: BgToPageMessage): void {
   window.postMessage(envelope, targetOrigin);
 }
 
-function failRequest(requestId: string, code: 'INVALID_REQUEST' | 'WALLET_DISCONNECTED', message: string): void {
+function failRequest(
+  requestId: string,
+  code: 'INVALID_REQUEST' | 'WALLET_DISCONNECTED' | 'BACKGROUND_TAB_BLOCKED',
+  message: string,
+): void {
   postToPage({ type: 'RESPONSE', requestId, ok: false, error: { code, message } });
 }
 
@@ -111,6 +115,13 @@ window.addEventListener('message', (event: MessageEvent) => {
   }
   if (serializedSize > MAX_MESSAGE_BYTES) {
     if (requestId) failRequest(requestId, 'INVALID_REQUEST', 'Request payload exceeds the 2 MB maximum size limit.');
+    return;
+  }
+
+  // A page Chrome is loading ahead of time is invisible but reports its tab as active, which would
+  // pass the worker's foreground check. The port's sender is fixed at connect time, so check here.
+  if (requestId && (document as Document & { prerendering?: boolean }).prerendering && payload.type !== 'ABORT' && payload.type !== 'PING') {
+    failRequest(requestId, 'BACKGROUND_TAB_BLOCKED', 'Minnow blocks AI requests from pages that are not shown yet.');
     return;
   }
 

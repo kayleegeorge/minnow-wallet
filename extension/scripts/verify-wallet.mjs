@@ -50,7 +50,7 @@ function run(filename, globals) {
   });
 }
 
-function mount(storage, fetch, approval, tab = { active: true }, siteOrigin = origin) {
+function mount(storage, fetch, approval, tab = { active: true }, siteOrigin = origin, document = { prerendering: false }) {
   const origin = siteOrigin;
   const runtime = { id, getURL, onMessage: signal(), onConnect: signal() };
   const page = new EventTarget();
@@ -117,7 +117,7 @@ function mount(storage, fetch, approval, tab = { active: true }, siteOrigin = or
   }
   for (const entry of manifest.content_scripts) {
     for (const file of entry.js) {
-      run(file, entry.world === 'MAIN' ? { window: page } : { window: bridge, chrome: { runtime: { connect } } });
+      run(file, entry.world === 'MAIN' ? { window: page } : { window: bridge, document, chrome: { runtime: { connect } } });
     }
   }
   globalThis.window = page;
@@ -254,6 +254,18 @@ test('declined connection leaves the page disconnected', { timeout: 5000 }, asyn
   await assert.rejects(client.connect(), { code: 'USER_REJECTED' });
   assert.equal(await client.getAllowance(), null);
   assert.equal(globalThis.fetch.mock.callCount(), 0);
+  wallet.close();
+});
+
+test('a page Chrome is loading ahead of time cannot ask for anything', { timeout: 5000 }, async () => {
+  let asked = false;
+  const wallet = mount({ local: store(), session: store() }, globalThis.fetch, () => {
+    asked = true;
+    return { approved: true };
+  }, undefined, undefined, { prerendering: true });
+  const client = await detectMinnow();
+  await assert.rejects(client.connect(), { code: 'BACKGROUND_TAB_BLOCKED' });
+  assert.equal(asked, false);
   wallet.close();
 });
 
