@@ -1,0 +1,129 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { MINNOW_PORT_NAME, type BgToPageMessage, type PageToBgMessage } from '@minnow/protocol';
+import { MemoryStorageBackend } from '../core/storage.js';
+import { KeyVault } from '../core/vault.js';
+import { BudgetEngine } from '../core/budget.js';
+import type { UiRpcRequest, UiRpcResponse } from '../shared/rpc.js';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+async function setup() {
+  const storage = new MemoryStorageBackend();
+  const vault = new KeyVault(storage, { iterations: 10_000 });
+  await vault.initialize('example-passphrase', 'teal');
+  const key = await vault.addKey({ provider: 'openai', apiKey: 'example-provider-key' });
+  const onConnect = vi.fn();
+  const onRpc = vi.fn();
+  const onMessage = vi.fn();
+  const postMessage = vi.fn<(msg: BgToPageMessage) => void>();
+  const create = vi.fn(async (_opts: { url: string }) => ({ id: 2 }));
+  const focused = vi.fn(async () => ({ focused: true }));
+  const fetchFn = vi.fn<typeof fetch>();
+  const setAccessLevel = vi.fn(async () => {});
+  const id = 'minnow';
+  const origin = 'https://app.example';
+  const getURL = (path: string) => 'chrome-extension://' + id + '/' + path;
+  vi.stubGlobal('fetch', fetchFn);
+  vi.stubGlobal('chrome', {
+    runtime: { id, getURL, onConnect: { addListener: onConnect }, onMessage: { addListener: onRpc } },
+    action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
+    windows: { create, get: focused, remove: async () => {}, onRemoved: { addListener: vi.fn() } },
+    alarms: { create: vi.fn(), onAlarm: { addListener: vi.fn() } },
+    tabs: { get: async () => ({ active: true, windowId: 1 }) },
+    storage: {
+      local: { setAccessLevel, get: storage.getLocal.bind(storage), set: storage.setLocal.bind(storage) },
+      session: { get: storage.getSession.bind(storage), set: storage.setSession.bind(storage) },
+    },
+  });
+  await import('./index.js');
+  expect(setAccessLevel).toHaveBeenCalledWith({ accessLevel: 'TRUSTED_CONTEXTS' });
+  onConnect.mock.calls[0]![0]({
+    name: MINNOW_PORT_NAME, sender: { id, origin, frameId: 0, tab: { id: 3 } },
+    postMessage, onMessage: { addListener: onMessage }, onDisconnect: { addListener: vi.fn() },
+  });
+  const send = (msg: PageToBgMessage) => onMessage.mock.calls[0]![0](msg);
+  const rpc = (msg: UiRpcRequest, url: string) => new Promise<UiRpcResponse>((resolve, reject) => {
+    if (!onRpc.mock.calls[0]![0](msg, { id, url }, resolve)) reject(new Error('Unexpected RPC sender'));
+  });
+  async function connect() {
+    send({ type: 'CONNECT', requestId: 'connect' });
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const { url } = create.mock.calls[0]![0];
+    const approvalId = new URL(url).searchParams.get('approvalId')!;
+    const approval = await rpc({ type: 'GET_PENDING_APPROVAL', approvalId }, url);
+    expect(approval).toMatchObject({ ok: true, data: { origin } });
+    expect(await rpc({
+      type: 'RESOLVE_APPROVAL', approvalId, decision: {
+        approved: true, selectedKeyId: key.id, maxUsdPerSession: 0.25, maxUsdPerDay: 0.5,
+      },
+    }, url)).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: 'connect', ok: true }),
+    ));
+  }
+  return { storage, origin, send, connect, focused, create, fetchFn, postMessage };
+}
+
+const request = { messages: [{ role: 'user' as const, content: 'Hello' }], maxTokens: 128 };
+
+it('requires a focused browser window before opening approval', async () => {
+  const { send, focused, create, postMessage } = await setup();
+  focused.mockResolvedValue({ focused: false });
+  send({ type: 'CONNECT', requestId: 'connect' });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ error: expect.objectContaining({ code: 'BACKGROUND_TAB_BLOCKED' }) }),
+  ));
+  expect(create).not.toHaveBeenCalled();
+});
+
+it('returns a fixed page error for provider diagnostics', async () => {
+  const { send, connect, fetchFn, postMessage } = await setup();
+  await connect();
+  fetchFn.mockResolvedValue(new Response('private diagnostic', { status: 401 }));
+  send({ type: 'CHAT', requestId: 'chat', request });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith({
+    type: 'RESPONSE', requestId: 'chat', ok: false,
+    error: { code: 'PROVIDER_ERROR', message: 'Provider request failed.' },
+  }));
+});
+
+it('persists reported usage before sending the stream finish event', async () => {
+  const { send, connect, fetchFn, postMessage, storage, origin } = await setup();
+  await connect();
+  fetchFn.mockResolvedValue(new Response(
+    'data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n' +
+    'data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2}}\n\ndata: [DONE]\n\n',
+  ));
+  send({ type: 'CHAT_STREAM', requestId: 'stream', request });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'STREAM_CHUNK', chunk: expect.objectContaining({ type: 'finish' }) }),
+  ));
+  const allowance = await new BudgetEngine(storage).getAllowance(origin);
+  expect(allowance?.usage).toMatchObject({ usedInputTokens: 7, usedOutputTokens: 2, reservedUsdInFlight: 0 });
+});
+
+it('accounts for text already delivered when the provider stream is interrupted', async () => {
+  const { send, connect, fetchFn, postMessage, storage, origin } = await setup();
+  await connect();
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  fetchFn.mockResolvedValue(new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream = controller;
+      stream.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Hello!"}}]}\n\n'));
+    },
+  })));
+  send({ type: 'CHAT_STREAM', requestId: 'partial', request });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ chunk: { type: 'text_delta', text: 'Hello!' } }),
+  ));
+  stream.error(new DOMException('Cancelled', 'AbortError'));
+  await vi.waitFor(async () => {
+    const allowance = await new BudgetEngine(storage).getAllowance(origin);
+    expect(allowance?.usage).toMatchObject({
+      usedOutputTokens: 2, reservedUsdInFlight: 0, requestCountTotal: 1,
+    });
+  });
+});

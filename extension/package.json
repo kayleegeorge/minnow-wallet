@@ -1,0 +1,34 @@
+{
+  "name": "@minnow/extension",
+  "version": "0.1.5",
+  "description": "Minnow, a Chrome extension that keeps your AI API keys in an encrypted vault and lets websites use them within spending limits",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@minnow/protocol": "workspace:*",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "verify:wallet": "pnpm --filter @minnow/protocol --filter @minnow/sdk --filter @minnow/openai --filter @minnow/extension build && node --test scripts/verify-wallet.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.280",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "esbuild": "^0.24.2",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.1.8"
+  }
+}

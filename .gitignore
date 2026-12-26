@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.zip
+coverage/
+.DS_Store
+
+# Secrets: only example env files are committed
+.env
+.env.*
+!.env.example

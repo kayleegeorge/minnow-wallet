@@ -1,0 +1,16 @@
+{
+  "name": "minnow-wallet",
+  "private": true,
+  "packageManager": "pnpm@9.1.4",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "verify:wallet": "pnpm --filter @minnow/extension verify:wallet"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "license": "MIT"
+}
