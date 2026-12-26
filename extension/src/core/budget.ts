@@ -232,6 +232,27 @@ export class BudgetEngine {
     });
   }
 
+  /**
+   * Saves a newly approved allowance in place of the site's old one. Today's and lifetime spend carry
+   * over from the stored record at save time, so spend that landed while the user was deciding counts.
+   */
+  async grantAllowance(allowance: SiteAllowance, now = Date.now()): Promise<SiteAllowance> {
+    return this.queue.run(async () => {
+      const allowances = await this.loadAllowances();
+      const previous = allowances[allowance.origin];
+      if (previous) {
+        const today = previous.usage.dayKey === getUtcDayKey(now);
+        allowance.usage.spentUsdToday = today ? previous.usage.spentUsdToday : 0;
+        allowance.usage.spentUsdTotal = previous.usage.spentUsdTotal;
+        allowance.usage.requestCountTotal = previous.usage.requestCountTotal;
+      }
+      allowances[allowance.origin] = allowance;
+      await this.saveAllowances(allowances);
+      this.recentCalls.delete(allowance.origin);
+      return allowance;
+    });
+  }
+
   revokeKey(keyId: string): Promise<string[]> {
     return this.queue.run(async () => {
       const allowances = await this.loadAllowances();

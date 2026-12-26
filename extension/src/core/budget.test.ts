@@ -175,6 +175,21 @@ describe('BudgetEngine', () => {
     expect(after?.usage).toMatchObject({ spentUsdSession: 0.01, usedOutputTokens: 20, requestCountTotal: 1 });
   });
 
+  it('keeps spend that landed while a new grant was being approved', async () => {
+    const engine = new BudgetEngine(new MemoryStorageBackend());
+    const grant = makeAllowance();
+    await engine.upsertAllowance(grant);
+    const res = await engine.reserve({
+      origin: grant.origin, capability: 'chat', resolvedProvider: 'anthropic', resolvedModel: grant.selectedModel,
+      request: { messages: [{ role: 'user', content: 'Hello' }], maxTokens: 100 },
+    });
+    const fresh = structuredClone(grant);
+    fresh.id = 'renewed';
+    await engine.reconcile(res, { inputTokens: 10, outputTokens: 10, estimatedCostUsd: 0.2, costSource: 'estimated' });
+    const saved = await engine.grantAllowance(fresh);
+    expect(saved.usage).toMatchObject({ spentUsdToday: 0.2, spentUsdTotal: 0.2, requestCountTotal: 1, spentUsdSession: 0 });
+  });
+
   it('releases full reservation on failure/abort', async () => {
     const storage = new MemoryStorageBackend();
     const engine = new BudgetEngine(storage);

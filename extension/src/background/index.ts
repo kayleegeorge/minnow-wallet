@@ -423,18 +423,18 @@ async function handleConnect(
     usage: {
       dayKey: getUtcDayKey(now),
       spentUsdSession: 0,
-      spentUsdToday: existing?.usage.dayKey === getUtcDayKey(now) ? existing.usage.spentUsdToday : 0,
-      spentUsdTotal: existing?.usage.spentUsdTotal ?? 0,
+      spentUsdToday: 0,
+      spentUsdTotal: 0,
       reservedUsdInFlight: 0,
       usedInputTokens: 0,
       usedOutputTokens: 0,
-      requestCountTotal: existing?.usage.requestCountTotal ?? 0,
+      requestCountTotal: 0,
     },
     requireActiveTab: true,
     allowIframes: false,
   };
 
-  await budget.upsertAllowance(allowance);
+  await budget.grantAllowance(allowance, now);
   const summary = budget.toSummary(allowance);
   broadcastEvent('allowanceChanged', summary, info.origin);
   return summary;
