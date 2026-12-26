@@ -1,6 +1,6 @@
 {
   "name": "@minnow/extension",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Minnow, a Chrome extension that keeps your AI API keys in an encrypted vault and lets websites use them within spending limits",
   "license": "MIT",
   "private": true,

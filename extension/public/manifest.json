@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "120",
   "name": "Minnow",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Tiny AI wallet. Connect your API keys safely to web apps without exposing them.",
   "icons": {
     "16": "icons/icon-16.png",
