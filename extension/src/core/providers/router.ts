@@ -137,8 +137,11 @@ function withoutTemperature(params: ProviderExecuteParams): ProviderExecuteParam
   return { ...params, request };
 }
 
-/** How long to wait for a provider to start answering, and how long a stream may go silent. */
-export const PROVIDER_TIMEOUTS = { firstResponseMs: 300_000, streamSilenceMs: 120_000 };
+/**
+ * How long to wait for a provider to start answering, how long a stream may go silent, and the most
+ * any request may take in total. The total stays under the budget lease lifetime in budget.ts.
+ */
+export const PROVIDER_TIMEOUTS = { firstResponseMs: 300_000, streamSilenceMs: 120_000, totalMs: 600_000 };
 
 /**
  * Gives a call its own abort signal that also fires on timeout, so a hung provider can't hold a
@@ -148,20 +151,26 @@ function withTimeout(params: ProviderExecuteParams) {
   const timer = new AbortController();
   const signals = [timer.signal, ...(params.signal ? [params.signal] : [])];
   const signal = signals.length > 1 ? AbortSignal.any(signals) : timer.signal;
-  let handle: ReturnType<typeof setTimeout> | undefined;
   let timedOutAfter = '';
+  const timeOut = (label: string) => {
+    timedOutAfter ||= label;
+    timer.abort();
+  };
+  const deadline = setTimeout(() => timeOut('still running after 10 minutes'), PROVIDER_TIMEOUTS.totalMs);
+  let handle: ReturnType<typeof setTimeout> | undefined;
   const arm = (ms: number, label: string) => {
     if (handle) clearTimeout(handle);
-    handle = setTimeout(() => {
-      timedOutAfter = label;
-      timer.abort();
-    }, ms);
+    handle = setTimeout(() => timeOut(label), ms);
   };
   const toError = (err: unknown) =>
     timedOutAfter && !params.signal?.aborted
       ? new MinnowError('PROVIDER_ERROR', `The provider stopped responding (${timedOutAfter}).`)
       : err;
-  return { params: { ...params, signal }, arm, stop: () => handle && clearTimeout(handle), toError };
+  const stop = () => {
+    clearTimeout(deadline);
+    if (handle) clearTimeout(handle);
+  };
+  return { params: { ...params, signal }, arm, stop, toError };
 }
 
 export async function executeChat(params: ProviderExecuteParams): Promise<ChatResponse> {

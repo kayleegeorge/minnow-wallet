@@ -141,7 +141,7 @@ describe('BudgetEngine', () => {
 
     const restarted = new BudgetEngine(storage);
     expect((await restarted.getAllowance(res.origin))?.usage.reservedUsdInFlight).toBe(res.reservedUsd);
-    const after = await restarted.reconcile(res.leaseId, {
+    const after = await restarted.reconcile(res, {
       inputTokens: 100,
       outputTokens: 20,
       estimatedCostUsd: 0.0006,
@@ -155,6 +155,24 @@ describe('BudgetEngine', () => {
     expect(after!.usage.usedOutputTokens).toBe(20);
     expect(after!.usage.requestCountTotal).toBe(1);
     expect((await new BudgetEngine(storage).getAllowance(res.origin))?.usage).toEqual(after!.usage);
+  });
+
+  it('still charges a request whose lease expired while it ran', async () => {
+    const storage = new MemoryStorageBackend();
+    const engine = new BudgetEngine(storage);
+    await engine.upsertAllowance(makeAllowance());
+    const start = Date.now();
+    const request = { messages: [{ role: 'user' as const, content: 'Hello!' }], maxTokens: 100 };
+    const reserveAt = (now: number) => engine.reserve({
+      origin: 'https://game.example.com', request, capability: 'chat',
+      resolvedProvider: 'anthropic', resolvedModel: 'claude-sonnet-4-5', now,
+    });
+    const res = await reserveAt(start);
+    await engine.release((await reserveAt(start + 20 * 60_000)).leaseId, start + 20 * 60_000);
+    const after = await engine.reconcile(res, {
+      inputTokens: 100, outputTokens: 20, estimatedCostUsd: 0.01, costSource: 'estimated',
+    }, start + 20 * 60_000);
+    expect(after?.usage).toMatchObject({ spentUsdSession: 0.01, usedOutputTokens: 20, requestCountTotal: 1 });
   });
 
   it('releases full reservation on failure/abort', async () => {
@@ -214,7 +232,7 @@ describe('BudgetEngine', () => {
     });
     expect(res.reservedUsd).toBe(0);
 
-    await engine.reconcile(res.leaseId, {
+    await engine.reconcile(res, {
       inputTokens: 495,
       outputTokens: 50,
       estimatedCostUsd: 0,

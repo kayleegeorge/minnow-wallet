@@ -19,7 +19,8 @@ const ALLOWANCES_STORAGE_KEY = 'minnow_allowances_v1';
 const LEASES_STORAGE_KEY = 'minnow_leases_v1';
 const BLOCKED_SITES_STORAGE_KEY = 'minnow_blocked_sites_v1';
 
-const DEFAULT_LEASE_TTL_MS = 5 * 60_000;
+/** Longer than any request may run (PROVIDER_TIMEOUTS.totalMs), so a live request keeps its reservation. */
+const DEFAULT_LEASE_TTL_MS = 15 * 60_000;
 const LOOP_WINDOW_MS = 5_000;
 const LOOP_MAX_IDENTICAL_PROMPTS = 5;
 const LOOP_MAX_RAPID_REQUESTS = 8;
@@ -488,15 +489,18 @@ export class BudgetEngine {
     });
   }
 
-  async reconcile(leaseId: string, actualUsage: UsageInfo, now = Date.now()): Promise<SiteAllowance | null> {
+  /** Charges a finished request. Usage is charged to the site even if its lease has already expired. */
+  async reconcile(
+    { leaseId, origin }: { leaseId: string; origin: string },
+    actualUsage: UsageInfo,
+    now = Date.now(),
+  ): Promise<SiteAllowance | null> {
     return this.queue.run(async () => {
       const leases = await this.loadLeases();
-      const lease = leases[leaseId];
-      if (!lease) return null;
       delete leases[leaseId];
 
       const allowances = await this.loadAllowances();
-      const allowance = allowances[lease.origin];
+      const allowance = allowances[origin];
       if (!allowance) {
         await this.saveLeases(leases);
         return null;

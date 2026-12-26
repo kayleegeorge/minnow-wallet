@@ -40,6 +40,24 @@ describe('provider failure handling', () => {
     });
   });
 
+  it('ends a stream that keeps talking past the total time limit', async () => {
+    PROVIDER_TIMEOUTS.totalMs = 60;
+    const fetchFn = (async (_: string, init: RequestInit) => new Response(new ReadableStream({
+      start(c) {
+        const chunk = new TextEncoder().encode('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Hi' } }] }) + '\n\n');
+        const timer = setInterval(() => c.enqueue(chunk), 10);
+        init.signal?.addEventListener('abort', () => {
+          clearInterval(timer);
+          c.error(new DOMException('aborted', 'AbortError'));
+        });
+      },
+    }))) as unknown as typeof fetch;
+    await expect(drain(executeChatStream({ ...base, provider: 'openrouter', model: 'm', fetchFn } as never))).rejects.toMatchObject({
+      code: 'PROVIDER_ERROR',
+      message: expect.stringContaining('still running after'),
+    });
+  });
+
   it('a real cancel still reads as a cancel', async () => {
     const ctl = new AbortController();
     const p = executeChat({ ...base, provider: 'openai', model: 'gpt-5.5', fetchFn: hang, signal: ctl.signal } as never);

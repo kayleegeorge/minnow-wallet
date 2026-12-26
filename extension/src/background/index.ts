@@ -728,7 +728,7 @@ const LOGGED_REFUSALS = new Set<MinnowError['code']>([
 ]);
 
 async function chargeUsage(origin: string, leaseId: string, usage: UsageInfo): Promise<void> {
-  const updated = await budget.reconcile(leaseId, usage);
+  const updated = await budget.reconcile({ leaseId, origin }, usage);
   if (updated) broadcastEvent('allowanceChanged', budget.toSummary(updated), origin);
 }
 
