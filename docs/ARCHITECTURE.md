@@ -152,7 +152,8 @@ verifier  ← AES-256-GCM(K, iv′, "minnow-vault-ok-v1", aad = "minnow:verifier
 - **New passphrases need at least 15 characters.** 600,000 iterations slows guessing, but a short
   passphrase is still the weakest link.
 - **While unlocked,** `K` lives in `chrome.storage.session`, which is memory only. The vault locks after 30
-  idle minutes by default, and locking cancels running requests.
+  minutes without key use by default (a site request Minnow lets through counts as use), and locking
+  cancels running requests.
 - **Everything stays in this browser profile,** in `chrome.storage.local`. Nothing goes to sync storage or
   a server.
 
@@ -183,7 +184,7 @@ same headroom.
 | Total tokens per approval | 250,000 input and 50,000 output, independent of USD estimates |
 | Per request | 131,072 input tokens (counted as UTF-8 bytes, an upper bound), 4,096 output tokens, 4 images |
 | Rate | 20 requests a minute, 2 at once |
-| Runaway loops | 5 identical prompts, or 8 requests within 5 seconds, pauses the site |
+| Runaway loops | A 6th identical prompt, or a 9th request, within 5 seconds pauses the site |
 | Approval mode | Automatic within limits, or *Ask before every prompt* |
 
 Dollar figures come from a price table in [`packages/protocol/src/pricing.ts`](../packages/protocol/src/pricing.ts),
@@ -228,7 +229,11 @@ import OpenAI from 'openai';
 import { createMinnowFetch } from '@minnow/openai';
 
 const openai = new OpenAI({ apiKey: 'unused', dangerouslyAllowBrowser: true, fetch: createMinnowFetch() });
+await openai.chat.completions.create({ model: 'default', messages: [{ role: 'user', content: 'Hi!' }] });
 ```
+
+Pass `model: 'default'`, which means the user's model. Any other model name is refused unless it is the
+one the user approved.
 
 Errors arrive as a `MinnowError` with a stable `code`, such as `BUDGET_EXCEEDED`, `WALLET_LOCKED`,
 `MODEL_NOT_ALLOWED` or `PROVIDER_ERROR`, so an app can explain what happened and offer a fix, for example

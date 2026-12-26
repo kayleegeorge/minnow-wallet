@@ -36,7 +36,8 @@ Minnow's goals:
 - **Spend past its limits.** Each request reserves its worst-case cost before it's sent.
 - **Run from a background tab or an embedded frame.**
 - **See your other keys, other sites or your activity.**
-- **Do anything once you lock Minnow, revoke the site or the approval expires.**
+- **Use your keys once you lock Minnow, revoke the site or the approval expires.** (A site can still ask to
+  connect, which only opens Minnow's approval window.)
 
 ### Out of scope
 
