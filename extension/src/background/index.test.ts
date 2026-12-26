@@ -11,11 +11,12 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function setup() {
-  const storage = new MemoryStorageBackend();
+/** Pass the storage of an earlier setup to simulate Chrome restarting the service worker. */
+async function setup(storage = new MemoryStorageBackend()) {
   const vault = new KeyVault(storage, { iterations: 10_000 });
-  await vault.initialize('example-passphrase', 'teal');
-  const key = await vault.addKey({ provider: 'openai', apiKey: 'example-provider-key' });
+  const firstRun = !(await vault.isInitialized());
+  if (firstRun) await vault.initialize('example-passphrase', 'teal');
+  const key = firstRun ? await vault.addKey({ provider: 'openai', apiKey: 'example-provider-key' }) : { id: 'unused' };
   const onConnect = vi.fn();
   const onRpc = vi.fn();
   const onMessage = vi.fn();
@@ -36,7 +37,7 @@ async function setup() {
     tabs: { get: async () => ({ active: true, windowId: 1 }) },
     storage: {
       local: { setAccessLevel, get: storage.getLocal.bind(storage), set: storage.setLocal.bind(storage) },
-      session: { get: storage.getSession.bind(storage), set: storage.setSession.bind(storage) },
+      session: { get: storage.getSession.bind(storage), set: storage.setSession.bind(storage), remove: storage.removeSession.bind(storage) },
     },
   });
   await import('./index.js');
@@ -212,6 +213,23 @@ it('makes a site wait longer after each declined approval', async () => {
     expect.objectContaining({ requestId: 'third', ok: false }),
   ));
   expect(create).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the approval backoff when the service worker restarts', async () => {
+  const first = await setup();
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  await first.declineConnect('first');
+  now += 4_000;
+  await first.declineConnect('second');
+  vi.resetModules();
+  const restarted = await setup(first.storage);
+  now += 4_000;
+  restarted.send({ type: 'CONNECT', requestId: 'third' });
+  await vi.waitFor(() => expect(restarted.postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ requestId: 'third', ok: false }),
+  ));
+  expect(restarted.create).not.toHaveBeenCalled();
 });
 
 it('refunds a request Minnow refuses before sending it', async () => {

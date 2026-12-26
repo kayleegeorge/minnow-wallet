@@ -56,7 +56,27 @@ interface PendingApprovalEntry {
 
 const connectedPorts = new Map<chrome.runtime.Port, ConnectedPortInfo>();
 const pendingApprovals = new Map<string, PendingApprovalEntry>();
-const rejectionCooldowns = new Map<string, { at: number; count: number }>();
+/**
+ * Declines per site, kept in session storage so a worker restart doesn't reset the backoff.
+ * One key per origin, so two sites' declines never overwrite each other.
+ */
+const REJECTION_COOLDOWN_KEY_PREFIX = 'minnow_rejection_cooldown:';
+type RejectionCooldown = { at: number; count: number };
+
+async function getRejectionCooldown(origin: string): Promise<RejectionCooldown | undefined> {
+  const key = REJECTION_COOLDOWN_KEY_PREFIX + origin;
+  return (await storage.getSession<Record<string, RejectionCooldown | undefined>>([key]))[key];
+}
+
+async function recordApprovalDecision(origin: string, approved: boolean): Promise<void> {
+  const key = REJECTION_COOLDOWN_KEY_PREFIX + origin;
+  if (approved) {
+    await storage.removeSession([key]);
+    return;
+  }
+  const count = ((await getRejectionCooldown(origin))?.count ?? 0) + 1;
+  await storage.setSession({ [key]: { at: Date.now(), count } });
+}
 
 function approvedLimits({ maxUsdPerSession, maxUsdPerDay }: ApprovalDecision) {
   if (!validUsd(maxUsdPerSession, 50) || !validUsd(maxUsdPerDay, 100) || maxUsdPerDay < maxUsdPerSession) {
@@ -171,7 +191,7 @@ async function openApprovalWindow(
 ): Promise<ApprovalDecision> {
   await verifyActiveTab(port);
   if (!connectedPorts.has(port)) throw new MinnowError('ABORTED', 'Tab disconnected.');
-  const cooldown = rejectionCooldowns.get(request.origin);
+  const cooldown = await getRejectionCooldown(request.origin);
   const waitMs = cooldown
     ? Math.min(REJECTION_COOLDOWN_MS.first * 2 ** (cooldown.count - 1), REJECTION_COOLDOWN_MS.max)
     : 0;
@@ -223,11 +243,7 @@ function resolvePendingApproval(approvalId: string, decision: ApprovalDecision):
   if (!entry) return false;
   pendingApprovals.delete(approvalId);
   const { origin } = entry.request;
-  if (decision.approved) {
-    rejectionCooldowns.delete(origin);
-  } else {
-    rejectionCooldowns.set(origin, { at: Date.now(), count: (rejectionCooldowns.get(origin)?.count ?? 0) + 1 });
-  }
+  void recordApprovalDecision(origin, decision.approved).catch(() => {});
 
   if (entry.windowId !== undefined) {
     chrome.windows.remove(entry.windowId).catch(() => {});
