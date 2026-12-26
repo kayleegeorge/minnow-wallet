@@ -62,6 +62,7 @@ export function OnboardingLock({ initialized, onUnlocked, compact = false }: Pro
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
+        aria-label={placeholder}
         autoFocus={autoFocus}
         className="input pr-11"
       />

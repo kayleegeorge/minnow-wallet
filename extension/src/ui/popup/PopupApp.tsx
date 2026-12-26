@@ -244,10 +244,10 @@ export function PopupApp(): React.ReactElement {
           )}
         </div>
         <div className="flex items-center">
-          <button type="button" onClick={() => void handleLock()} title="Lock" className="icon-btn">
+          <button type="button" onClick={() => void handleLock()} title="Lock" aria-label="Lock" className="icon-btn">
             <Lock size={16} />
           </button>
-          <button type="button" onClick={() => chrome.runtime.openOptionsPage()} title="Settings" className="icon-btn">
+          <button type="button" onClick={() => chrome.runtime.openOptionsPage()} title="Settings" aria-label="Settings" className="icon-btn">
             <Settings size={16} />
           </button>
         </div>

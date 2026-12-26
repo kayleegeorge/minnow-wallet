@@ -288,6 +288,7 @@ export function OptionsApp(): React.ReactElement {
                           })}
                           className="icon-btn hover:bg-danger/10 hover:text-danger"
                           title="Remove key"
+                          aria-label="Remove key"
                         >
                           <Trash2 size={15} />
                         </button>
