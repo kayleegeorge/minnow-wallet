@@ -71,7 +71,9 @@ export function createDefaultBudget(overrides: Partial<BudgetLimits> = {}): Budg
     maxUsdTotal: overrides.maxUsdTotal ?? null,
     maxTotalInputTokens: overrides.maxTotalInputTokens ?? 250_000,
     maxTotalOutputTokens: overrides.maxTotalOutputTokens ?? 50_000,
-    maxInputTokensPerRequest: overrides.maxInputTokensPerRequest ?? 32_768,
+    // Measured against the byte upper bound, so about 37K typical English tokens; real use stays
+    // under the 200K-token point where some providers switch to long-prompt prices.
+    maxInputTokensPerRequest: overrides.maxInputTokensPerRequest ?? 131_072,
     maxOutputTokensPerRequest: overrides.maxOutputTokensPerRequest ?? 4_096,
     maxImagesPerRequest: overrides.maxImagesPerRequest ?? 4,
     maxRequestsPerMinute: overrides.maxRequestsPerMinute ?? 20,
@@ -387,7 +389,8 @@ export class BudgetEngine {
       const { activeLeasesForOrigin, reservedUsd, reservedIn, reservedOut } =
         this.syncAllowanceDayAndLeases(allowance, leases, now);
 
-      const { tokens: estimatedInputTokens, imageCount } = estimateInputTokens(params.request);
+      // Reserve the upper bound, not the typical estimate, so the caps hold for any text.
+      const { maxTokens: estimatedInputTokens, imageCount } = estimateInputTokens(params.request);
       if (imageCount > allowance.budget.maxImagesPerRequest) {
         throw new MinnowError(
           'INVALID_REQUEST',
@@ -397,7 +400,7 @@ export class BudgetEngine {
       if (estimatedInputTokens > allowance.budget.maxInputTokensPerRequest) {
         throw new MinnowError(
           'TOKEN_LIMIT_EXCEEDED',
-          `Estimated input (${estimatedInputTokens} tokens) exceeds per-request limit (${allowance.budget.maxInputTokensPerRequest}).`,
+          `Input (up to ${estimatedInputTokens} tokens) exceeds the per-request limit (${allowance.budget.maxInputTokensPerRequest}).`,
         );
       }
 

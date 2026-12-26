@@ -55,17 +55,20 @@ is the security model.
 4. **The worker checks it.**
    - The request must come from the top-level page (not an iframe) of the tab you're looking at.
    - It must match an approval that is active and not expired.
-   - It must fit the per-request caps: about 32K estimated input tokens, 4,096 output tokens and 4 images.
+   - It must fit the per-request caps: 131,072 input tokens (counted as below), 4,096 output tokens and 4 images.
    - It must stay within the rate limits: 20 requests a minute and 2 at once.
    - The worker builds the provider request from validated fields. It never forwards the page's JSON.
-5. **It reserves the worst-case cost** before calling the provider: the estimated input plus the full
-   output allowance. If that would pass your session, daily or total limit, the request is refused. The
-   reservation is saved, so a worker restart can't forget it.
+5. **It reserves the worst-case cost** before calling the provider: the full output allowance plus the
+   input counted as UTF-8 bytes. No tokenizer makes more tokens than bytes, so text that tokenizes
+   densely (Chinese, symbols) can't overrun the reservation. If that would pass your session or daily
+   limit, or the approval's token totals, the request is refused. The reservation is saved, so a worker
+   restart can't forget it.
 6. **It calls the provider.** The key is decrypted for this call and sent only to that provider's fixed
    address, such as `https://api.anthropic.com`.
 7. **It streams the answer back** through the same channel, then charges the real usage and releases the
    rest of the reservation. If the request is cancelled or cut off after it reached the provider, Minnow
-   charges the estimated input plus any output already delivered. If the provider fails, the page sees
+   charges the reserved input plus any output already delivered. A non-streamed reply can't show how
+   far it got, so a cancelled one is charged its full reservation. If the provider fails, the page sees
    only "Provider request failed." The details, scrubbed of anything that looks like a key, appear only
    in Minnow's Activity tab.
 
@@ -178,7 +181,7 @@ same headroom.
 |---|---|
 | Session and daily limits | The session limit you approve (apps may suggest one; otherwise $0.25). The daily limit is twice that, at least $0.50. |
 | Total tokens per approval | 250,000 input and 50,000 output, independent of USD estimates |
-| Per request | ~32K input tokens (estimated), 4,096 output tokens, 4 images |
+| Per request | 131,072 input tokens (counted as UTF-8 bytes, an upper bound), 4,096 output tokens, 4 images |
 | Rate | 20 requests a minute, 2 at once |
 | Runaway loops | 5 identical prompts, or 8 requests within 5 seconds, pauses the site |
 | Approval mode | Automatic within limits, or *Ask before every prompt* |

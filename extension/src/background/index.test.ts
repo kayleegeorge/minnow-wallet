@@ -185,6 +185,22 @@ it('charges the input of a request cancelled before any text arrives', async () 
   });
 });
 
+it('charges a cancelled non-streamed reply its full reservation', async () => {
+  const { send, connect, fetchFn, storage, origin } = await setup();
+  await connect();
+  fetchFn.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')));
+  }));
+  send({ type: 'CHAT', requestId: 'cancel', request: { ...request, maxTokens: 500 } });
+  await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledOnce());
+  send({ type: 'ABORT', requestId: 'cancel' });
+  await vi.waitFor(async () => {
+    expect((await new BudgetEngine(storage).getAllowance(origin))?.usage).toMatchObject({
+      usedOutputTokens: 500, reservedUsdInFlight: 0, requestCountTotal: 1,
+    });
+  });
+});
+
 it('refunds a request the provider refused', async () => {
   const { send, connect, fetchFn, postMessage, storage, origin } = await setup();
   await connect();

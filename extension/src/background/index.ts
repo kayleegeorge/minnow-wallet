@@ -562,7 +562,7 @@ async function prepareInference(
   }
 
   if (allowance.approvalMode === 'per_request') {
-    const { tokens: estIn } = estimateInputTokens(request);
+    const { maxTokens: estIn } = estimateInputTokens(request);
     const estOut = Math.min(
       request.maxTokens ?? allowance.budget.maxOutputTokensPerRequest,
       allowance.budget.maxOutputTokensPerRequest,
@@ -689,13 +689,15 @@ async function handleChat(
     // Never refund a completed call if persisting its usage failed. Once the provider has the
     // request it bills the input even if the page cancels, so charge cancels and provider failures.
     // Refund what never went out: Minnow's own refusals, and HTTP errors with no output (unbilled).
+    // A non-streamed reply keeps generating after a cancel and nothing shows how far it got, so
+    // it is charged its full reservation; a stream is charged the output it delivered.
     if (prep && !usage) {
       const reachedProvider = error.code === 'ABORTED' || error.code === 'PROVIDER_ERROR';
       const refused = emittedChars === 0 && PROVIDER_HTTP_ERROR.test(serializeError(err).message);
       if (!dispatched || !reachedProvider || refused) {
         await budget.release(prep.leaseId);
       } else {
-        const outputTokens = Math.ceil(emittedChars / 3.5);
+        const outputTokens = msg.type === 'CHAT' ? prep.clampedMaxOutputTokens : Math.ceil(emittedChars / 3.5);
         const { estimatedInputTokens: inputTokens, resolvedProvider: provider } = prep;
         usage = {
           inputTokens,

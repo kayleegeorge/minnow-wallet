@@ -110,40 +110,68 @@ export function lookupModelPricing(provider: ProviderId, model: string): ModelPr
 }
 
 const TOKENS_PER_IMAGE_ESTIMATE = 1200;
+const FRAMING_TOKENS_PER_MESSAGE = 16;
 
-export function estimateInputTokens(request: ChatRequest): { tokens: number; imageCount: number } {
-  let chars = 0;
+/** Byte length of a string in UTF-8, without allocating an encoded copy. */
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      bytes += 4; // surrogate pair: one 4-byte character
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+/**
+ * Two input sizes for a request:
+ * - `tokens`: a typical count (about 3.5 characters per token), for display and rough charges.
+ * - `maxTokens`: an upper bound. Byte-level tokenizers never produce more tokens than UTF-8
+ *   bytes, so budgets reserve this; text that tokenizes densely (CJK, symbols) can't overrun it.
+ */
+export function estimateInputTokens(request: ChatRequest): { tokens: number; maxTokens: number; imageCount: number } {
+  const texts: string[] = [];
   let imageCount = 0;
 
   for (const msg of request.messages) {
-    chars += 16; // role + framing overhead
     if (typeof msg.content === 'string') {
-      chars += msg.content.length;
+      texts.push(msg.content);
     } else if (Array.isArray(msg.content)) {
       for (const part of msg.content) {
         if (part.type === 'text') {
-          chars += part.text.length;
+          texts.push(part.text);
         } else if (part.type === 'image_url') {
           imageCount += 1;
         }
       }
     }
     if (msg.toolCalls) {
-      chars += JSON.stringify(msg.toolCalls).length;
+      texts.push(JSON.stringify(msg.toolCalls));
     }
   }
 
   if (request.tools && request.tools.length > 0) {
-    chars += JSON.stringify(request.tools).length;
+    texts.push(JSON.stringify(request.tools));
   }
 
   if (request.responseFormat && request.responseFormat.type === 'json_schema') {
-    chars += JSON.stringify(request.responseFormat.schema).length;
+    texts.push(JSON.stringify(request.responseFormat.schema));
   }
 
-  const textTokens = Math.ceil(chars / 3.5);
+  let chars = 0;
+  let bytes = 0;
+  for (const text of texts) {
+    chars += text.length;
+    bytes += utf8Length(text);
+  }
+  const fixedTokens = request.messages.length * FRAMING_TOKENS_PER_MESSAGE + imageCount * TOKENS_PER_IMAGE_ESTIMATE;
   return {
-    tokens: textTokens + imageCount * TOKENS_PER_IMAGE_ESTIMATE,
+    tokens: Math.ceil(chars / 3.5) + fixedTokens,
+    maxTokens: bytes + fixedTokens,
     imageCount,
   };
 }

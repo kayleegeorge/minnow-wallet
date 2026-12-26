@@ -87,6 +87,15 @@ describe('@minnow/protocol', () => {
     expect(() => validateCallerOrigin('null')).toThrow();
   });
 
+  it('bounds input tokens by UTF-8 bytes so dense text cannot overrun a reservation', () => {
+    const cjk = '漢'.repeat(1000); // about one token per character, 3 bytes each
+    const est = estimateInputTokens({ messages: [{ role: 'user', content: cjk }] });
+    expect(est.tokens).toBeLessThan(1000);
+    expect(est.maxTokens).toBe(3000 + 16);
+    const emoji = estimateInputTokens({ messages: [{ role: 'user', content: '🐟' }] });
+    expect(emoji.maxTokens).toBe(4 + 16);
+  });
+
   it('estimates tokens and calculates costs including local free and OpenRouter reported cost', () => {
     const est = estimateInputTokens({
       messages: [
