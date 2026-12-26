@@ -15,6 +15,8 @@ import {
   formatTokens,
   formatUsd,
   isExpired,
+  keyRemovedMessage,
+  confirmKeyRemoval,
   sessionSpentPct,
 } from '../lib/format.js';
 import { MinnowMark } from '../components/MinnowLogo.js';
@@ -58,8 +60,11 @@ export function OptionsApp(): React.ReactElement {
     }
   }, []);
 
+  // Poll like the popup so spend, new connections and an auto-lock show up without a click.
   useEffect(() => {
     void refresh();
+    const timer = setInterval(() => void refresh(), 2500);
+    return () => clearInterval(timer);
   }, [refresh]);
 
   // Any button that talks to the wallet says so if it fails, instead of doing nothing.
@@ -263,6 +268,7 @@ export function OptionsApp(): React.ReactElement {
                               flash('Key works');
                             } catch (err) {
                               flash(err instanceof Error ? err.message : 'Test failed');
+                              await refresh(); // the wallet may have locked
                             } finally {
                               setTestingKeyId(null);
                             }
@@ -274,9 +280,11 @@ export function OptionsApp(): React.ReactElement {
                         <button
                           type="button"
                           onClick={guard(async () => {
+                            const disconnected = confirmKeyRemoval(key.id, status.allowances);
+                            if (disconnected === null) return;
                             await sendUiRpc({ type: 'REMOVE_KEY', keyId: key.id });
                             await refresh();
-                            flash('Key removed');
+                            flash(keyRemovedMessage(disconnected));
                           })}
                           className="icon-btn hover:bg-danger/10 hover:text-danger"
                           title="Remove key"
@@ -383,7 +391,7 @@ export function OptionsApp(): React.ReactElement {
                           <div className="flex items-center gap-2 text-[14px]">
                             <span className="font-medium">{entry.appName || displayHost(entry.origin)}</span>
                             <span className="truncate text-[12.5px] text-fg-2">{entry.model}</span>
-                            {entry.status !== 'ok' && <span className="chip bg-danger/10 text-danger">{entry.errorCode ?? 'Error'}</span>}
+                            {entry.status !== 'ok' && <span className="chip bg-danger/10 text-danger">Failed</span>}
                           </div>
                           <div className="mt-0.5 text-[12px] tabular-nums text-fg-3">
                             {displayHost(entry.origin)} · {formatTokens(entry.inputTokens)} in · {formatTokens(entry.outputTokens)} out · {entry.latencyMs}ms · {formatRelativeTime(entry.timestamp)}

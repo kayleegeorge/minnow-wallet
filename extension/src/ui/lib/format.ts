@@ -55,6 +55,21 @@ export function formatActivityCost(entry: Pick<ActivityEntry, 'costSource' | 'es
   return `${entry.costSource === 'estimated' ? '~' : ''}${formatUsd(entry.estimatedCostUsd, true)}`;
 }
 
+/**
+ * Removing a key disconnects every app that uses it, so ask first when any do.
+ * Returns how many apps the removal disconnects, or null if the user cancelled.
+ */
+export function confirmKeyRemoval(keyId: string, allowances: SiteAllowance[]): number | null {
+  const apps = allowances.filter((a) => a.selectedKeyId === keyId && a.status !== 'revoked').length;
+  if (apps === 0) return 0;
+  const ok = window.confirm(`Remove this key? It also disconnects ${apps} ${apps === 1 ? 'app' : 'apps'} that use it.`);
+  return ok ? apps : null;
+}
+
+export function keyRemovedMessage(disconnected: number): string {
+  return disconnected === 0 ? 'Key removed' : `Key removed · ${disconnected} ${disconnected === 1 ? 'app' : 'apps'} disconnected`;
+}
+
 /** The approval's time is up. It shows as paused, but only reconnecting from the site renews it. */
 export function isExpired(allowance: SiteAllowance, now = Date.now()): boolean {
   return allowance.expiresAt !== null && now >= allowance.expiresAt;

@@ -19,7 +19,17 @@ import {
 import { PROVIDERS, type SiteAllowance, type WalletStatus } from '@minnow/protocol';
 import { validUsd } from '../../shared/limits.js';
 import { sendUiRpc } from '../../shared/rpc.js';
-import { displayHost, formatActivityCost, formatRelativeTime, formatTokens, formatUsd, isExpired, sessionSpentPct } from '../lib/format.js';
+import {
+  confirmKeyRemoval,
+  displayHost,
+  formatActivityCost,
+  formatRelativeTime,
+  formatTokens,
+  formatUsd,
+  isExpired,
+  keyRemovedMessage,
+  sessionSpentPct,
+} from '../lib/format.js';
 import { MinnowMark } from '../components/MinnowLogo.js';
 import { OnboardingLock } from '../components/OnboardingLock.js';
 import { KeyEditForm } from '../components/KeyEditForm.js';
@@ -33,12 +43,6 @@ const TABS = [
   { id: 'sites', label: 'Apps', icon: Globe },
   { id: 'activity', label: 'Activity', icon: Activity },
 ] as const;
-
-function startOfToday(): number {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
 
 function ProgressBar({ pct, paused }: { pct: number; paused?: boolean }): React.ReactElement {
   return (
@@ -121,8 +125,8 @@ export function PopupApp(): React.ReactElement {
 
   const activeSite = activeOrigin ? status.allowances.find((a) => a.origin === activeOrigin && a.status !== 'revoked') : undefined;
   const connectedSites = status.allowances.filter((a) => a.status !== 'revoked');
-  const today = startOfToday();
-  const spentToday = status.recentActivity.filter((e) => e.timestamp >= today).reduce((sum, e) => sum + e.estimatedCostUsd, 0);
+  // The same per-site daily counters the limits use (Activity only keeps recent entries).
+  const spentToday = connectedSites.reduce((sum, a) => sum + a.usage.spentUsdToday, 0);
 
   // Any button that talks to the wallet shows a toast if it fails, instead of doing nothing.
   const guard =
@@ -190,10 +194,12 @@ export function PopupApp(): React.ReactElement {
   };
 
   const handleRemoveKey = guard(async (keyId: string) => {
+    const disconnected = confirmKeyRemoval(keyId, status.allowances);
+    if (disconnected === null) return;
     await sendUiRpc({ type: 'REMOVE_KEY', keyId });
     setExpandedId(null);
     await refresh();
-    showToast('Key removed');
+    showToast(keyRemovedMessage(disconnected));
   });
 
   const limitEditor = (origin: string) => (

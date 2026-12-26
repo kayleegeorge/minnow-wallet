@@ -294,7 +294,7 @@ export function ApprovalApp(): React.ReactElement {
             {[
               ['Model', <span key="m" className="break-all font-mono text-[12.5px]">{preview.model}</span>],
               ['Messages', preview.messageCount],
-              ['Estimated cost', <span key="c" className="font-semibold">~{formatUsd(preview.estimatedMaxCostUsd, true)}</span>],
+              ['Cost', <span key="c" className="font-semibold">up to {formatUsd(preview.estimatedMaxCostUsd, true)}</span>],
             ].map(([label, value]) => (
               <div key={String(label)} className="flex items-center justify-between gap-3 px-4 py-3 tabular-nums">
                 <span className="text-fg-2">{label}</span>

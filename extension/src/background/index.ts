@@ -480,11 +480,17 @@ async function handleAllowanceUpdate(
   }
 
   const options = validateConnectOptions(rawOptions);
-  const suggestedSession =
-    options.suggestedBudget?.maxUsdPerSession ?? Math.max(existing.budget.maxUsdPerSession * 2, 0.5);
-  const suggestedDay = Math.max(
-    options.suggestedBudget?.maxUsdPerDay ?? Math.max(existing.budget.maxUsdPerDay, suggestedSession * 2),
-    suggestedSession,
+  // Clamp to the caps the approval window accepts, so it never opens already showing an error.
+  const suggestedSession = Math.min(
+    options.suggestedBudget?.maxUsdPerSession ?? Math.max(existing.budget.maxUsdPerSession * 2, 0.5),
+    USD_LIMITS.maxUsdPerSession,
+  );
+  const suggestedDay = Math.min(
+    Math.max(
+      options.suggestedBudget?.maxUsdPerDay ?? Math.max(existing.budget.maxUsdPerDay, suggestedSession * 2),
+      suggestedSession,
+    ),
+    USD_LIMITS.maxUsdPerDay,
   );
 
   const decision = await openApprovalWindow(info.port, {
