@@ -3,6 +3,7 @@ import { MINNOW_PORT_NAME, type BgToPageMessage, type PageToBgMessage } from '@m
 import { MemoryStorageBackend } from '../core/storage.js';
 import { KeyVault } from '../core/vault.js';
 import { BudgetEngine } from '../core/budget.js';
+import { ActivityLog } from '../core/activity.js';
 import type { UiRpcRequest, UiRpcResponse } from '../shared/rpc.js';
 
 afterEach(() => {
@@ -260,5 +261,19 @@ it('refunds a request Minnow refuses before sending it', async () => {
     expect((await new BudgetEngine(storage).getAllowance(origin))?.usage).toMatchObject({
       usedInputTokens: 0, reservedUsdInFlight: 0, requestCountTotal: 0,
     });
+  });
+});
+
+it('logs a repeated refusal once instead of flooding Activity', async () => {
+  const { send, connect, focused, postMessage, storage } = await setup();
+  await connect();
+  focused.mockResolvedValue({ focused: false });
+  for (const requestId of ['a', 'b', 'c']) {
+    send({ type: 'CHAT', requestId, request });
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ requestId, ok: false })));
+  }
+  await vi.waitFor(async () => {
+    const entries = await new ActivityLog(storage).list();
+    expect(entries.filter((entry) => entry.errorCode === 'BACKGROUND_TAB_BLOCKED')).toHaveLength(1);
   });
 });

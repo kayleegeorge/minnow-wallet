@@ -589,7 +589,6 @@ async function prepareInference(
     }
   }
 
-  const { apiKey } = await vault.getDecryptedSecret(allowance.selectedKeyId);
   const reservation = await budget.reserve({
     expectedGrant: allowance,
     origin: info.origin,
@@ -598,6 +597,15 @@ async function prepareInference(
     resolvedProvider,
     resolvedModel,
   });
+  // Decrypt only once the budget allows the call: decrypting counts as wallet activity, and a
+  // site whose requests are all refused must not be able to hold off the auto-lock.
+  let apiKey: string;
+  try {
+    ({ apiKey } = await vault.getDecryptedSecret(allowance.selectedKeyId));
+  } catch (err) {
+    await budget.release(reservation.leaseId);
+    throw err;
+  }
 
   return {
     allowance,
@@ -714,7 +722,7 @@ async function handleChat(
     let subject: { appName?: string; provider: ProviderId; model: string } | undefined;
     if (prep) {
       subject = { appName: prep.allowance.appName, provider: prep.resolvedProvider, model };
-    } else if (errorCode && LOGGED_REFUSALS.has(errorCode)) {
+    } else if (errorCode && LOGGED_REFUSALS.has(errorCode) && shouldLogRefusal(info.origin, errorCode)) {
       // Minnow refused before calling the provider (limit hit, blocked model...). Log it so the
       // user can see why the app failed; these messages are Minnow's own, never provider text.
       const allowance = await budget.getAllowance(info.origin);
@@ -755,6 +763,21 @@ const LOGGED_REFUSALS = new Set<MinnowError['code']>([
   'INVALID_REQUEST',
   'NO_PROVIDER_CONFIGURED',
 ]);
+
+/**
+ * Log each kind of refusal at most once per site every 30 seconds. Refusals cost a site nothing,
+ * so without this one site could flood Activity's 200 entries and push out everyone else's.
+ */
+const REFUSAL_LOG_INTERVAL_MS = 30_000;
+const lastRefusalLogged = new Map<string, number>();
+
+function shouldLogRefusal(origin: string, code: MinnowError['code'], now = Date.now()): boolean {
+  const key = `${origin} ${code}`;
+  const last = lastRefusalLogged.get(key);
+  if (last !== undefined && now - last < REFUSAL_LOG_INTERVAL_MS) return false;
+  lastRefusalLogged.set(key, now);
+  return true;
+}
 
 async function chargeUsage(origin: string, leaseId: string, usage: UsageInfo): Promise<void> {
   const updated = await budget.reconcile({ leaseId, origin }, usage);
