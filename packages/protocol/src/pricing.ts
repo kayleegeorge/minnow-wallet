@@ -7,17 +7,19 @@ export interface ModelPricing {
   outputPerMillion: number;
 }
 
-/** Conservative fallback when a model ID is unrecognized (protects budget caps). */
-export const FALLBACK_MODEL_PRICING: ModelPricing = {
-  inputPerMillion: 3.0,
-  outputPerMillion: 15.0,
-};
 
 // Standard paid-tier list prices, USD per 1M tokens, checked against each provider's own
 // pricing page on 2026-12-24. Keys are matched exactly, then by prefix in this order, so a
 // longer id must come before any shorter id it starts with.
 // Models already shut down by their provider are left out: a request to one fails anyway.
 export const PRICING_REGISTRY: Record<string, ModelPricing> = {
+  // OpenRouter ids that differ from the provider's own (dots instead of dashes). They come first
+  // because each starts with a shorter Anthropic id below.
+  'claude-fable-5.2': { inputPerMillion: 8.0, outputPerMillion: 40.0 },
+  'claude-opus-5.6': { inputPerMillion: 4.0, outputPerMillion: 20.0 },
+  'claude-sonnet-5.6': { inputPerMillion: 2.0, outputPerMillion: 10.0 },
+  'claude-haiku-5.5': { inputPerMillion: 0.1, outputPerMillion: 0.5 },
+
   // Anthropic (platform.claude.com/docs/en/about-claude/pricing)
   'claude-fable-5-2': { inputPerMillion: 8.0, outputPerMillion: 40.0 },
   'claude-fable-5-1': { inputPerMillion: 10.0, outputPerMillion: 50.0 },
@@ -81,11 +83,15 @@ export const PRICING_REGISTRY: Record<string, ModelPricing> = {
   'gemini-3-flash': { inputPerMillion: 0.5, outputPerMillion: 3.0 },
   'gemini-2.5-flash-lite': { inputPerMillion: 0.1, outputPerMillion: 0.4 },
 
-  // OpenRouter ids that differ from the provider's own (dots instead of dashes).
-  'claude-fable-5.2': { inputPerMillion: 8.0, outputPerMillion: 40.0 },
-  'claude-opus-5.6': { inputPerMillion: 4.0, outputPerMillion: 20.0 },
-  'claude-sonnet-5.6': { inputPerMillion: 2.0, outputPerMillion: 10.0 },
-  'claude-haiku-5.5': { inputPerMillion: 0.1, outputPerMillion: 0.5 },
+};
+
+/**
+ * Price for a model the table doesn't know (any OpenRouter model can be picked): the highest input
+ * and output prices in the table, so an unknown model is never reserved below what it may cost.
+ */
+export const FALLBACK_MODEL_PRICING: ModelPricing = {
+  inputPerMillion: Math.max(...Object.values(PRICING_REGISTRY).map((p) => p.inputPerMillion)),
+  outputPerMillion: Math.max(...Object.values(PRICING_REGISTRY).map((p) => p.outputPerMillion)),
 };
 
 export function lookupModelPricing(provider: ProviderId, model: string): ModelPricing {

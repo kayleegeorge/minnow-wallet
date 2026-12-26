@@ -3,6 +3,8 @@ import {
   calculateUsageCost,
   estimateInputTokens,
   estimateMaxCostUsd,
+  lookupModelPricing,
+  PRICING_REGISTRY,
   maskApiKey,
   redactSecrets,
   validateCallerOrigin,
@@ -85,6 +87,12 @@ describe('@minnow/protocol', () => {
     });
     expect(() => validateCallerOrigin('http://insecure.example.com')).toThrow();
     expect(() => validateCallerOrigin('null')).toThrow();
+  });
+
+  it('prices an unknown model at the most expensive known rates', () => {
+    const highest = Math.max(...Object.values(PRICING_REGISTRY).map((p) => p.outputPerMillion));
+    expect(lookupModelPricing('openrouter', 'someone/brand-new-model').outputPerMillion).toBe(highest);
+    expect(lookupModelPricing('openrouter', 'anthropic/claude-opus-5.6-preview')).toEqual(PRICING_REGISTRY['claude-opus-5.6']);
   });
 
   it('bounds input tokens by UTF-8 bytes so dense text cannot overrun a reservation', () => {

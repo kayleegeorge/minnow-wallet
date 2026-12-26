@@ -16,9 +16,9 @@ function makeAllowance(overrides: Partial<SiteAllowance> = {}): SiteAllowance {
     capabilities: ['chat', 'chat.stream', 'tools'],
     selectedKeyId: 'key_1',
     selectedProvider: 'anthropic',
-    selectedModel: 'claude-sonnet-4-5',
+    selectedModel: 'claude-sonnet-4-6',
     modelPolicy: {
-      allowedModels: ['claude-sonnet-4-5'],
+      allowedModels: ['claude-sonnet-4-6'],
     },
     budget: createDefaultBudget(),
     usage: {
@@ -98,7 +98,7 @@ describe('BudgetEngine', () => {
         },
         capability: 'chat',
         resolvedProvider: 'anthropic',
-        resolvedModel: 'claude-sonnet-4-5',
+        resolvedModel: 'claude-sonnet-4-6',
       }),
     );
 
@@ -134,7 +134,7 @@ describe('BudgetEngine', () => {
       },
       capability: 'chat',
       resolvedProvider: 'anthropic',
-      resolvedModel: 'claude-sonnet-4-5',
+      resolvedModel: 'claude-sonnet-4-6',
     });
 
     expect(res.reservedUsd).toBeGreaterThan(0.05);
@@ -165,7 +165,7 @@ describe('BudgetEngine', () => {
     const request = { messages: [{ role: 'user' as const, content: 'Hello!' }], maxTokens: 100 };
     const reserveAt = (now: number) => engine.reserve({
       origin: 'https://game.example.com', request, capability: 'chat',
-      resolvedProvider: 'anthropic', resolvedModel: 'claude-sonnet-4-5', now,
+      resolvedProvider: 'anthropic', resolvedModel: 'claude-sonnet-4-6', now,
     });
     const res = await reserveAt(start);
     await engine.release((await reserveAt(start + 20 * 60_000)).leaseId, start + 20 * 60_000);
@@ -208,7 +208,7 @@ describe('BudgetEngine', () => {
       request: { messages: [{ role: 'user', content: 'Cancel me' }], maxTokens: 2000 },
       capability: 'chat',
       resolvedProvider: 'anthropic',
-      resolvedModel: 'claude-sonnet-4-5',
+      resolvedModel: 'claude-sonnet-4-6',
     });
     expect(res.reservedUsd).toBeGreaterThan(0);
 
