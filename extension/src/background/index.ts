@@ -32,7 +32,8 @@ import type { UiBudgetPatch, UiRpcRequest, UiRpcResponse } from '../shared/rpc.j
 import { randomId } from '../shared/ids.js';
 
 const AUTOLOCK_ALARM_NAME = 'minnow-autolock-check';
-const REJECTION_COOLDOWN_MS = 3_000;
+/** After each declined approval a site waits twice as long to ask again, up to 10 minutes. */
+const REJECTION_COOLDOWN_MS = { first: 3_000, max: 10 * 60_000 };
 
 const storage = new ChromeStorageBackend();
 const vault = new KeyVault(storage, { onLock: handleLock });
@@ -55,7 +56,7 @@ interface PendingApprovalEntry {
 
 const connectedPorts = new Map<chrome.runtime.Port, ConnectedPortInfo>();
 const pendingApprovals = new Map<string, PendingApprovalEntry>();
-const rejectionCooldowns = new Map<string, number>();
+const rejectionCooldowns = new Map<string, { at: number; count: number }>();
 
 function approvedLimits({ maxUsdPerSession, maxUsdPerDay }: ApprovalDecision) {
   if (!validUsd(maxUsdPerSession, 50) || !validUsd(maxUsdPerDay, 100) || maxUsdPerDay < maxUsdPerSession) {
@@ -170,7 +171,11 @@ async function openApprovalWindow(
 ): Promise<ApprovalDecision> {
   await verifyActiveTab(port);
   if (!connectedPorts.has(port)) throw new MinnowError('ABORTED', 'Tab disconnected.');
-  if (Date.now() - (rejectionCooldowns.get(request.origin) ?? 0) < REJECTION_COOLDOWN_MS) {
+  const cooldown = rejectionCooldowns.get(request.origin);
+  const waitMs = cooldown
+    ? Math.min(REJECTION_COOLDOWN_MS.first * 2 ** (cooldown.count - 1), REJECTION_COOLDOWN_MS.max)
+    : 0;
+  if (cooldown && Date.now() - cooldown.at < waitMs) {
     throw new MinnowError('USER_REJECTED', 'Please wait a moment before requesting access again.');
   }
   if (Array.from(pendingApprovals.values()).some((entry) => entry.request.origin === request.origin)) {
@@ -217,7 +222,12 @@ function resolvePendingApproval(approvalId: string, decision: ApprovalDecision):
   const entry = pendingApprovals.get(approvalId);
   if (!entry) return false;
   pendingApprovals.delete(approvalId);
-  if (!decision.approved) rejectionCooldowns.set(entry.request.origin, Date.now());
+  const { origin } = entry.request;
+  if (decision.approved) {
+    rejectionCooldowns.delete(origin);
+  } else {
+    rejectionCooldowns.set(origin, { at: Date.now(), count: (rejectionCooldowns.get(origin)?.count ?? 0) + 1 });
+  }
 
   if (entry.windowId !== undefined) {
     chrome.windows.remove(entry.windowId).catch(() => {});

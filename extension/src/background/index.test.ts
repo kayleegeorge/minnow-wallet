@@ -6,6 +6,7 @@ import { BudgetEngine } from '../core/budget.js';
 import type { UiRpcRequest, UiRpcResponse } from '../shared/rpc.js';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -64,7 +65,18 @@ async function setup() {
       expect.objectContaining({ requestId: 'connect', ok: true }),
     ));
   }
-  return { storage, origin, send, rpc, connect, focused, create, fetchFn, postMessage };
+  async function declineConnect(requestId: string) {
+    const calls = create.mock.calls.length;
+    send({ type: 'CONNECT', requestId });
+    await vi.waitFor(() => expect(create.mock.calls.length).toBe(calls + 1));
+    const { url } = create.mock.calls[calls]![0];
+    const approvalId = new URL(url).searchParams.get('approvalId')!;
+    await rpc({ type: 'RESOLVE_APPROVAL', approvalId, decision: { approved: false } }, url);
+    await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId, ok: false }),
+    ));
+  }
+  return { storage, origin, send, rpc, connect, declineConnect, focused, create, fetchFn, postMessage };
 }
 
 const request = { messages: [{ role: 'user' as const, content: 'Hello' }], maxTokens: 128 };
@@ -185,4 +197,19 @@ it('refunds a request the provider refused', async () => {
       usedInputTokens: 0, reservedUsdInFlight: 0, requestCountTotal: 0,
     });
   });
+});
+
+it('makes a site wait longer after each declined approval', async () => {
+  const { send, declineConnect, create, postMessage } = await setup();
+  let now = Date.now();
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  await declineConnect('first');
+  now += 4_000;
+  await declineConnect('second');
+  now += 4_000;
+  send({ type: 'CONNECT', requestId: 'third' });
+  await vi.waitFor(() => expect(postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ requestId: 'third', ok: false }),
+  ));
+  expect(create).toHaveBeenCalledTimes(2);
 });
