@@ -502,7 +502,7 @@ test('locked wallet and paused app are not logged as failures', { timeout: 10000
 test('MV3 package includes the UI assets and both script worlds', () => {
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.minimum_chrome_version, '120');
-  assert.deepEqual(manifest.permissions.slice().sort(), ['activeTab', 'alarms', 'storage']);
+  assert.deepEqual(manifest.permissions.slice().sort(), ['alarms', 'storage']);
   assert.deepEqual(manifest.optional_host_permissions ?? [], []);
   assert.deepEqual(manifest.host_permissions.slice().sort(),
     Object.values(endpoints).map(([url]) => url + '/*').sort());

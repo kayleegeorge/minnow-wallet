@@ -204,7 +204,7 @@ Each key goes to exactly one host, fixed by its provider. A page never supplies 
 
 Requests use `redirect: 'error'`, so a redirect can't carry the key elsewhere, and `credentials: 'omit'` and
 `referrerPolicy: 'no-referrer'` keep cookies and page URLs out. Custom endpoints must be HTTPS or localhost,
-and cloud metadata addresses are blocked. The manifest asks only for `storage`, `alarms` and `activeTab`,
+and cloud metadata addresses are blocked. The manifest asks only for `storage` and `alarms`,
 plus host access to these addresses.
 
 ## For developers

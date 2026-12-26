@@ -6,6 +6,8 @@ import manifest from './public/manifest.json';
 export default defineConfig({
   plugins: [react()],
   base: './',
+  // build.mjs copies the manifest and toolbar icons; nothing else in public/ should ship.
+  publicDir: false,
   build: {
     target: `chrome${manifest.minimum_chrome_version}`,
     outDir: 'dist',
